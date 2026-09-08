@@ -9,6 +9,9 @@ alias alsamixer='amixer sset Master unmute; /usr/bin/alsamixer'
 alias brw="brew"
 alias brc="brew cask"
 
+# Libreoffice
+alias libreoffice="/usr/bin/libreoffice --norestore"
+
 # Interop with pbcopy & pbpaste
 alias pbcopy='xsel --clipboard --input'
 alias pbpaste='xsel --clipboard --output'
