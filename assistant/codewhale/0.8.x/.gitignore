@@ -1,2 +1,4 @@
+# Agent runtime state — prompts, transcripts, ledgers. Never commit.
 .codewhale/
+.deepseek/
 sessions/
