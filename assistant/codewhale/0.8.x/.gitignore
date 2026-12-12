@@ -2,3 +2,6 @@
 .codewhale/
 .deepseek/
 sessions/
+
+# Generated output (preflight logs, scratch artifacts)
+out/
