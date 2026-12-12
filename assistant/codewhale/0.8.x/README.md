@@ -1,32 +1,46 @@
 # CodeWhale Hardened Workspace
 
-Hardened Docker workspace for [CodeWhale](https://github.com/hmbown/codewhale) — a containerized AI coding agent with network isolation, user remapping, and terminal TUI execution. The CodeWhale version is pinned via `CODEWHALE_VERSION` in `~/.config/codewhale/env`.
+Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWhale) — a containerized AI coding agent with network isolation, user remapping, and terminal TUI execution. The CodeWhale version is pinned per version line in `~/.config/codewhale/env-<line>`.
 
 ## Prerequisites
 
 - Docker (with BuildKit support)
-- A `~/.config/codewhale/env` file with API credentials and the pinned CodeWhale version. Start from the template:
+- Environment files under `~/.config/codewhale/`: a base `env` for credentials,
+  plus one declarative profile per version line you want to run.
 
   ```sh
   mkdir -p ~/.config/codewhale
-  cp env.sample ~/.config/codewhale/env
+  cp env.sample    ~/.config/codewhale/env
+  cp env-10.sample ~/.config/codewhale/env-10
+  cp env-9.sample  ~/.config/codewhale/env-9
+  cp env-8.sample  ~/.config/codewhale/env-8
   ```
 
-  Then edit `~/.config/codewhale/env` to fill in real values. The template:
+  Then fill credentials into `~/.config/codewhale/env`. It sources the active
+  profile at the bottom, so credentials live in exactly one file:
 
   ```sh
-  # CodeWhale version to build and run — single source of truth
-  export CODEWHALE_VERSION="0.8.66"
-
-  # DeepSeek
+  # --- DeepSeek ---
   export DEEPSEEK_API_KEY="sk-..."
-  # export DEEPSEEK_OPENAI_URL=...       # (builtin)
-  # export DEEPSEEK_ANTHROPIC_URL=...    # (builtin)
 
-  # DashScope (Qwen)
+  # --- DashScope (Qwen) ---
   export DASHSCOPE_API_KEY="sk-..."
   export DASHSCOPE_OPENAI_URL="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
-  export DASHSCOPE_ANTHROPIC_URL="https://dashscope-intl.aliyuncs.com/apps/anthropic"
+
+  # --- Vulnerability floor (policy, warns below this) ---
+  export CODEWHALE_VULN_FLOOR="0.9.0"
+
+  # --- Active version line (declared here, loaded by the scripts) ---
+  : "${CODEWHALE_ENV_PROFILE:=env-10}"
+  export CODEWHALE_ENV_PROFILE
+  ```
+
+  Each profile declares only that line's pin — the version, and optionally a
+  registry override:
+
+  ```sh
+  # ~/.config/codewhale/env-8
+  export CODEWHALE_VERSION="0.8.66"
   ```
 
 ## Quick Start
@@ -54,7 +68,7 @@ Hardened Docker workspace for [CodeWhale](https://github.com/hmbown/codewhale) �
 ./bin/build.sh
 ```
 
-The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends `ghcr.io/hmbown/codewhale:v${CODEWHALE_VERSION}` (version read from `~/.config/codewhale/env`).
+The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends the upstream image `v${CODEWHALE_VERSION}` (version read from `~/.config/codewhale/env`). `build.sh` derives the upstream registry from that version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, while `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later — neither org backfills the other's line.
 
 ## Run
 
@@ -79,7 +93,23 @@ The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends
 ./scripts/deepseek /path/to/project       # DeepSeek in specific workspace
 ./scripts/qwen                            # Launch with Qwen (DashScope)
 ./scripts/qwen /path/to/project           # Qwen in specific workspace
+
+# Version-line wrapper — picks the image, builds it on demand
+./scripts/codewhale                       # 10 line (default)
+./scripts/codewhale 8                     # 0.8 line
+./scripts/codewhale 9                     # 0.9 line
+./scripts/codewhale 0.10.5                # an exact version
+./scripts/codewhale 10 /path/to/proj -- bash   # selector + normal run.sh args
 ```
+
+`scripts/codewhale` selects a version line by sourcing its profile
+(`~/.config/codewhale/env-<line>`) rather than a floating tag, so a rebuild is
+reproducible. It builds the hardened image if it is missing, and warns —
+without blocking — when you select a version below `CODEWHALE_VULN_FLOOR` from
+the base env. The script holds no version numbers and no fallback pins: asking
+for a line whose profile is not deployed is an error, not a guess. A bare
+invocation runs the 10 line; plain `bin/run.sh` honors the profile that `env`
+sources by default (`env-10`).
 
 ## Architecture
 
@@ -89,6 +119,7 @@ bin/
 ├── run.sh                → Orchestrates container launch
 └── consolidate-tools.sh  → Copies session tools into docker/tools.d/
 scripts/
+├── codewhale             → Wrapper: run a version line (8/9/10, default 10)
 ├── deepseek              → Wrapper: launch with DeepSeek provider
 └── qwen                  → Wrapper: launch with Qwen (DashScope) provider
 docker/
@@ -100,19 +131,19 @@ docker/
 
 | Measure | Detail |
 |---------|--------|
-| Network isolation | Blocks outbound access to private IPv4 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) and cloud metadata endpoints (169.254.169.254) via iptables |
+| Network isolation | Blocks outbound access to private IPv4 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) and cloud metadata endpoints (169.254.169.254), plus the IPv6 equivalents (fc00::/7, fe80::/10, and the IPv4-mapped forms). The entrypoint verifies every rule landed and **refuses to start** if any is missing, so a missing `NET_ADMIN` is a hard failure rather than a silent downgrade |
 | User remapping | Dynamically matches the container's `codewhale` user UID/GID to the host directory owner, preserving file ownership |
 | Volume permissions | Force-chowns the CodeWhale state volume on every startup so remapped UIDs always own their data |
-| Capability scoping | Only `NET_ADMIN` is added; all other capabilities remain at Docker's default restricted set |
+| Capability scoping | Only `NET_ADMIN` is added, on top of Docker's default set. It is then dropped from the **bounding set** before the agent execs, so root inside the container (sudo is passwordless) cannot flush the firewall rules |
 | DNS pinning | Container DNS is pinned to Cloudflare (1.1.1.1) and Google (8.8.8.8) to avoid local resolver leaks |
-| Sandbox mode | `CODEWHALE_EXECPOLICY=strict` enforces execution policy inside the agent |
+| Sandbox mode | `DEEPSEEK_SANDBOX_MODE=workspace-write` (passed by `run.sh`) scopes agent writes to the mounted workspace. `CODEWHALE_EXECPOLICY=strict` is also passed, but the runtime does not read it — do not count it as a control. |
 
 ## Customization
 
 - **Different image version**: set `CODEWHALE_VERSION` in `~/.config/codewhale/env`, then rebuild with `./bin/build.sh`
 - **Additional apt packages**: add them to the `RUN apt-get install` line in `docker/Dockerfile`
 - **Network rules**: modify the iptables blocks in `docker/entrypoint.sh`
-- **Entrypoint behavior**: the entrypoint routes to `codewhale-tui` by default; pass `bash` or `sh` as the first argument to override
+- **Entrypoint behavior**: with no command the entrypoint execs the first runtime it finds — `codewhale-tui` (0.8.x/0.9.x) or `codewhale`/`codew` (0.10.x+). Pass `bash` or `sh` as the first argument to override
 - **Provider switching**: use `/provider deepseek`, `/provider openai` (Qwen OpenAI-compatible), or `/provider anthropic` (Qwen Anthropic-compatible) inside a session. Provider credentials are passed through `run.sh` from `~/.config/codewhale/env`.
 
 ## Upgrading
@@ -123,4 +154,4 @@ rebuild, smoke-test, and rollback steps.
 
 ## License
 
-No license specified. Review upstream [CodeWhale](https://github.com/hmbown/codewhale) licensing before redistribution.
+No license specified. Review upstream [CodeWhale](https://github.com/codewhale-hq/CodeWhale) licensing before redistribution.

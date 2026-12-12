@@ -7,7 +7,7 @@ set -euo pipefail
 
 # 1. Load Local Credentials
 ENV_FILE="${HOME}/.config/codewhale/env"
-# Capture a caller-provided version override (e.g. CODEWHALE_VERSION=0.9.7) before
+# Capture a caller-provided version override (e.g. CODEWHALE_VERSION=x.y.z) before
 # sourcing the env file, which would otherwise overwrite it.
 VERSION_OVERRIDE="${CODEWHALE_VERSION:-}"
 
@@ -26,6 +26,10 @@ fi
 
 # 2. Resolve project root (follows symlinks, e.g. ~/bin/deepseek → scripts/deepseek → bin/run.sh)
 PROJECT_ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
+
+# 2a. Load the active version profile — env names the line, the pin lives in it.
+# shellcheck source=bin/profile.sh
+source "${PROJECT_ROOT}/bin/profile.sh"
 
 # 2b. Resolve the CodeWhale version — shell override wins over the env file value.
 VERSION="${VERSION_OVERRIDE:-${CODEWHALE_VERSION:-}}"

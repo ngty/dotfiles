@@ -1,0 +1,11 @@
+# CodeWhale 0.9 line — declarative pin for this version line.
+#
+# Deploy: cp env-9.sample ~/.config/codewhale/env-9
+# Select: ./scripts/codewhale 9
+#
+# 0.9.13 is the last 0.9.x release. This line is above the vulnerability floor
+# (0.9.0), so it is safe to run — but 0.10.x is where fixes land.
+export CODEWHALE_VERSION="0.9.13"
+
+# 0.9.x is published under ghcr.io/hmbown/codewhale (derived automatically).
+# export CODEWHALE_REGISTRY="ghcr.io/hmbown/codewhale"

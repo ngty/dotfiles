@@ -1,0 +1,12 @@
+# CodeWhale 0.8 line — declarative pin, kept for comparison and rollback work.
+#
+# Deploy: cp env-8.sample ~/.config/codewhale/env-8
+# Select: ./scripts/codewhale 8
+#
+# WARNING: this line is BELOW the vulnerability floor. 0.8.67 and older are
+# covered by GHSA-8hp3-xxrg-v9c8 and GHSA-3mgh-93r5-r7jf (both patched in
+# 0.9.0). Do not use it for real work; see UPDATE.md.
+export CODEWHALE_VERSION="0.8.66"
+
+# 0.8.x is published under ghcr.io/hmbown/codewhale (derived automatically).
+# export CODEWHALE_REGISTRY="ghcr.io/hmbown/codewhale"

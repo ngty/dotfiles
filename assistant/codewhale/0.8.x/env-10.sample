@@ -1,0 +1,12 @@
+# CodeWhale 0.10 line — declarative pin for this version line.
+#
+# Deploy: cp env-10.sample ~/.config/codewhale/env-10
+# Select: ./scripts/codewhale 10   (also the default for plain bin/run.sh)
+#
+# 0.10.4 is the newest release that clears the 7-day age gate in UPDATE.md.
+# 0.10.5 exists but is too fresh to adopt by policy.
+export CODEWHALE_VERSION="0.10.4"
+
+# Optional per-line registry, winning over derivation for this line only.
+# 0.10.x is published under ghcr.io/codewhale-hq/codewhale.
+# export CODEWHALE_REGISTRY="ghcr.io/codewhale-hq/codewhale"

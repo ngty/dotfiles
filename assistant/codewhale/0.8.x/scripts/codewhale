@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Launch CodeWhale on a specific version line, building that image on demand.
+#
+#   ./scripts/codewhale              → the 10 line (default)
+#   ./scripts/codewhale 8            → the 0.8 line
+#   ./scripts/codewhale 9            → the 0.9 line
+#   ./scripts/codewhale 0.10.5       → an exact version
+#
+# Everything after the optional selector goes straight to bin/run.sh, so the
+# normal forms still work: ./scripts/codewhale 10 /path/to/project -- bash
+#
+# This script holds no version knowledge. Selecting a line sets
+# CODEWHALE_ENV_PROFILE and bin/profile.sh sources that line's pin from
+# ~/.config/codewhale/env-<line>. The vulnerability floor it warns against
+# lives in the base env, as CODEWHALE_VULN_FLOOR.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+BASE_ENV="${HOME}/.config/codewhale/env"
+DEFAULT_LINE=10
+
+usage() {
+    cat <<'EOF'
+usage: codewhale [LINE | VERSION] [run.sh args...]
+
+  LINE     8, 9, or 10 — the version line to run (default: 10)
+  VERSION  an exact version, e.g. 0.10.5
+
+  codewhale                          # 10 line
+  codewhale 8                        # 8 line
+  codewhale 0.10.5                   # exact version
+  codewhale 10 /path/to/proj -- bash # selector + run.sh args
+
+A line's pin comes from ~/.config/codewhale/env-<line>, copied from
+env-<line>.sample. Deploy the base env plus the lines you use:
+
+  cp env.sample    ~/.config/codewhale/env
+  cp env-10.sample ~/.config/codewhale/env-10
+
+The image is built automatically when it is missing. Selecting a version
+below CODEWHALE_VULN_FLOOR warns but is not blocked — those lines exist for
+comparison and rollback work.
+EOF
+    exit "${1:-0}"
+}
+
+is_below_floor() {
+    local v="${1#v}"
+    local floor="${2#v}"
+    if [[ "$v" == "$floor" ]]; then
+        return 1
+    fi
+    # sort -C exits 0 when the pair is already ascending, i.e. v < floor.
+    printf '%s\n%s\n' "$v" "$floor" | sort -V -C
+}
+
+line="$DEFAULT_LINE"
+exact=""
+
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+    "") ;;
+    *[!0-9]*)
+        # Not a bare line number — an exact x.y.z, or a run.sh argument.
+        if [[ "$1" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            exact="${1#v}"
+            shift
+        fi
+        ;;
+    *)
+        line="$1"
+        shift
+        ;;
+esac
+
+# The base env carries credentials, the floor and the shared registry mirror.
+# It is optional only for an exact version, which needs no profile.
+if [[ -f "$BASE_ENV" ]]; then
+    # shellcheck disable=SC1090
+    . "$BASE_ENV"
+elif [[ -z "$exact" ]]; then
+    echo "codewhale: no base env at ${BASE_ENV}" >&2
+    echo "codewhale: deploy it with: cp env.sample ${BASE_ENV}" >&2
+    exit 1
+fi
+
+if [[ -z "$exact" ]]; then
+    export CODEWHALE_ENV_PROFILE="env-${line}"
+    unset CODEWHALE_VERSION # the selected line decides the pin, not a stray export
+    # shellcheck source=bin/profile.sh
+    . "${PROJECT_ROOT}/bin/profile.sh"
+    version="${CODEWHALE_VERSION:-}"
+    if [[ -z "$version" ]]; then
+        echo "codewhale: ${CODEWHALE_ENV_PROFILE} does not set CODEWHALE_VERSION" >&2
+        exit 1
+    fi
+else
+    version="$exact"
+fi
+
+registry="${CODEWHALE_REGISTRY:-}"
+floor="${CODEWHALE_VULN_FLOOR:-}"
+
+if [[ -n "$floor" ]] && is_below_floor "$version" "$floor"; then
+    echo "codewhale: warning — $version is below CODEWHALE_VULN_FLOOR ($floor)" >&2
+    echo "codewhale: see UPDATE.md for the advisories behind that floor" >&2
+fi
+
+image="local/codewhale:v${version}-hardened"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    echo "codewhale: building $image" >&2
+    build_env=(CODEWHALE_VERSION="$version")
+    if [[ -n "$registry" ]]; then
+        build_env+=(CODEWHALE_REGISTRY="$registry")
+    fi
+    env "${build_env[@]}" "$PROJECT_ROOT/bin/build.sh" >&2
+fi
+
+export CODEWHALE_VERSION="$version"
+if [[ -n "$registry" ]]; then
+    export CODEWHALE_REGISTRY="$registry"
+fi
+exec "$PROJECT_ROOT/bin/run.sh" "$@"
