@@ -132,7 +132,7 @@ docker/
 | Measure | Detail |
 |---------|--------|
 | Network isolation | Blocks outbound access to private IPv4 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) and cloud metadata endpoints (169.254.169.254), plus the IPv6 equivalents (fc00::/7, fe80::/10, and the IPv4-mapped forms). The entrypoint verifies every rule landed and **refuses to start** if any is missing, so a missing `NET_ADMIN` is a hard failure rather than a silent downgrade |
-| User remapping | Dynamically matches the container's `codewhale` user UID/GID to the host directory owner, preserving file ownership |
+| User remapping | Dynamically matches the container's `codewhale` user UID/GID to the host directory owner, preserving file ownership. Refuses to start if `/workspace` is owned by root **and** container root is host root, so the agent can never be silently root; under rootless Docker / `--userns-remap`, where uid 0 maps to an unprivileged host uid, it continues |
 | Volume permissions | Force-chowns the CodeWhale state volume on every startup so remapped UIDs always own their data |
 | Capability scoping | Only `NET_ADMIN` is added, on top of Docker's default set. It is then dropped from the **bounding set** before the agent execs, so root inside the container (sudo is passwordless) cannot flush the firewall rules |
 | DNS pinning | Container DNS is pinned to Cloudflare (1.1.1.1) and Google (8.8.8.8) to avoid local resolver leaks |
@@ -151,6 +151,30 @@ docker/
 To move to a newer CodeWhale version, follow [UPDATE.md](UPDATE.md) — the full
 playbook covering the vulnerability and 7-day age gates, the env-version change,
 rebuild, smoke-test, and rollback steps.
+
+Before or after a bump — or before moving to rootless Docker — run the readiness
+check. It probes the live daemon rather than reading config:
+
+```sh
+./bin/preflight.sh          # daemon mode, iptables/IPv6, --dns, UID mapping
+./bin/preflight.sh --full   # also boots the hardened image and verifies that
+                            # the blocks land and `sudo iptables -F` is refused
+```
+
+It exits 0 when all checks pass, 1 when any fail, and 2 when it cannot reach the
+daemon at all.
+
+Moving to a rootless Docker daemon? `bin/rootless/` has per-distro setup
+snippets, both check-first (they print what they would run and exit non-zero;
+add `--apply` to execute):
+
+```sh
+./bin/rootless/arch.sh          # Arch Linux — AUR extras + systemd user units
+./bin/rootless/ubuntu-wsl.sh    # Ubuntu / WSL2 — needs systemd enabled in wsl.conf
+```
+
+See [bin/rootless/README.md](bin/rootless/README.md) for the distro differences
+and the `DOCKER_HOST` note.
 
 ## License
 

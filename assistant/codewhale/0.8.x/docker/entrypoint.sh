@@ -47,14 +47,32 @@ fi
 HOST_UID=$(stat -c '%u' /workspace)
 HOST_GID=$(stat -c '%g' /workspace)
 
-# 2a. Refuse a root-owned workspace. The remap below would otherwise set
-# `codewhale` to uid 0, so the agent would run as root while every message still
-# calls it non-root. That is a configuration mistake, not a supported mode.
+# 2a. Refuse a root-owned workspace *when container root is host root*. The remap
+# below would otherwise set `codewhale` to uid 0, so the agent would run as root
+# while every message still calls it non-root.
+# Under rootless Docker (and daemon `--userns-remap`) /proc/self/uid_map maps
+# container uid 0 to an unprivileged host uid, and bind mounts of your own files
+# appear as uid 0 inside — there, remapping codewhale to 0 is exactly right.
+# Only the initial user namespace makes uid 0 mean real root.
+ROOT_HOST_UID=""
+if [ -r /proc/self/uid_map ]; then
+    # First line is "<inside> <outside> <count>"; `read` collapses the padding
+    # the kernel writes between fields.
+    read -r _root_inside ROOT_HOST_UID _root_rest < /proc/self/uid_map || true
+fi
 if [ "$HOST_UID" -eq 0 ]; then
-    echo "FATAL: /workspace is owned by root (uid 0) - refusing to start" >&2
-    echo "       remapping codewhale to uid 0 would run the agent as root;" >&2
-    echo "       chown the workspace to the user that launches the container" >&2
-    exit 1
+    case "${ROOT_HOST_UID:-unmapped}" in
+        0 | unmapped)
+            echo "FATAL: /workspace is owned by root (uid 0) - refusing to start" >&2
+            echo "       container root maps to host root here, so the agent would run as root;" >&2
+            echo "       chown the workspace to the user that launches the container" >&2
+            exit 1
+            ;;
+        *)
+            echo "hardened-entrypoint: /workspace reads as uid 0 inside this user namespace" >&2
+            echo "hardened-entrypoint: container root maps to host uid ${ROOT_HOST_UID}; continuing" >&2
+            ;;
+    esac
 fi
 
 # Remap the container's codewhale user to match your host terminal user context
