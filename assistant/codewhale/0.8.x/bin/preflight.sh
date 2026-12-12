@@ -242,6 +242,9 @@ INNER="$(cat <<'EOF'
 echo "ALIVE=1"
 if sudo -n iptables -F OUTPUT >/dev/null 2>&1; then echo "FLUSH=ALLOWED"; else echo "FLUSH=REFUSED"; fi
 if iptables -S OUTPUT >/dev/null 2>&1; then echo "READ=ALLOWED"; else echo "READ=REFUSED"; fi
+if [ -d /workspace/.git ]; then
+  if [ -w /workspace/.git ]; then echo "GIT=WRITABLE"; else echo "GIT=READONLY"; fi
+fi
 EOF
 )"
 
@@ -250,8 +253,13 @@ if [ "$FULL" -eq 0 ]; then
 elif [ -z "$HARDENED_IMAGE" ] || ! docker image inspect "$HARDENED_IMAGE" >/dev/null 2>&1; then
     skip "end-to-end check (no built image at ${HARDENED_IMAGE:-<none>})"
 else
+    # Mirror run.sh: history protection is a read-only overlay on .git.
+    GIT_RO=()
+    if [ -d "${PWD}/.git" ]; then
+        GIT_RO=(-v "${PWD}/.git:/workspace/.git:ro")
+    fi
     LIVE="$(docker run --rm --cap-add=NET_ADMIN --network bridge \
-        -v "${PWD}:/workspace" "$HARDENED_IMAGE" sh -c "$INNER" 2>&1)"
+        -v "${PWD}:/workspace" "${GIT_RO[@]}" "$HARDENED_IMAGE" sh -c "$INNER" 2>&1)"
     if printf '%s' "$LIVE" | grep -q 'ALIVE=1'; then
         # The entrypoint verifies its own rules and exits non-zero when one is
         # missing, so reaching the agent exec at all means the blocks landed.
@@ -269,6 +277,11 @@ else
     if printf '%s' "$LIVE" | grep -q 'READ=REFUSED'; then
         note "the agent cannot read the ruleset either (NET_ADMIN dropped)"
     fi
+    case "$LIVE" in
+        *GIT=READONLY*) pass "git history is read-only inside the container" ;;
+        *GIT=WRITABLE*) fail "the .git overlay is writable" "history protection is not active — check the -v '.../.git:/workspace/.git:ro' mount" ;;
+        *) skip "git history check (workspace has no .git)" ;;
+    esac
 fi
 
 # ── summary ─────────────────────────────────────────────────────────────────

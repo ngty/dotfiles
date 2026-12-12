@@ -92,6 +92,36 @@ if [[ "$TARGET_DIR" == "/" ]] || [[ "$HOME_REAL" == "$TARGET_DIR" ]] || [[ "$HOM
     exit 1
 fi
 
+# 4b. Protect git history. Every `.git` found under the workspace is bind-mounted
+# read-only on top of itself — the top-level repo, nested/vendored repos, and
+# worktree `.git` files alike — so commit/reset/gc/prune/reflog-expire and any ref
+# or object write fail. Reads (status, log, diff, show) still work: git only
+# needs write access for mutations, and a failed index refresh is non-fatal.
+# A read-only bind mount cannot be remounted rw from inside the container: that
+# needs CAP_SYS_ADMIN, which is not in the bounding set, so root via sudo cannot
+# undo it either.
+# Not covered: `git checkout` / `restore` / `clean` rewrite the *working tree*,
+# which stays writable by design — they do not touch history.
+GIT_MOUNT=()
+GIT_COUNT=0
+while IFS= read -r gitdir; do
+    [[ -n "$gitdir" ]] || continue
+    case "$gitdir" in
+        *:*)
+            echo "⚠  skipping ${gitdir} — a colon breaks Docker's mount spec" >&2
+            continue
+            ;;
+    esac
+    GIT_MOUNT+=(-v "${gitdir}:/workspace/${gitdir#"$TARGET_DIR"/}:ro")
+    GIT_COUNT=$((GIT_COUNT + 1))
+done < <(find "$TARGET_DIR" -name .git -prune -print 2>/dev/null)
+
+if [[ "$GIT_COUNT" -gt 0 ]]; then
+    echo "ℹ  ${GIT_COUNT} git dir(s) pinned read-only" >&2
+else
+    echo "ℹ  no .git under ${TARGET_DIR} — history protection not applicable" >&2
+fi
+
 # 5. Maintain State Infrastructure Volume
 VOLUME_NAME="codewhale-home"
 docker volume create "$VOLUME_NAME" >/dev/null
@@ -143,6 +173,7 @@ docker run --rm -it \
   --dns 8.8.8.8 \
   -v "${VOLUME_NAME}:/home/codewhale/.codewhale" \
   -v "${TARGET_DIR}:/workspace" \
+  "${GIT_MOUNT[@]}" \
   $( [ -d "${HOME}/.config/codewhale/skills" ] && echo "-v ${HOME}/.config/codewhale/skills:/home/codewhale/.agents/skills:ro" ) \
   -e CODEWHALE_TOOLS_DIR="/tmp/${SESSION_DIR}" \
   -v "${PROJECT_ROOT}/sessions/${SESSION_DIR}:/tmp/${SESSION_DIR}" \
