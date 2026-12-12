@@ -296,3 +296,39 @@ docker run --rm -v codewhale-home:/to -v "$PWD:/backup" alpine \
 - **Latest release clearing both gates**: `v0.10.4` (2026-11-23, ~18 days old)
 
 These are point-in-time facts — re-run the checks before acting on them.
+
+## Hardening backlog: egress allowlist (deferred 2026-12-12)
+
+Design agreed, nothing implemented. Container limits and the workspace guard
+are in place; this is the remaining item, and the only one that addresses
+prompt-injection **exfiltration**. Everything else we hardened contains the
+agent; it does not limit where the agent can send data.
+
+Planned shape:
+
+- A proxy container (squid) on a dedicated network, its config generated from a
+  domain allowlist (`CONNECT 443` + `dstdomain`), everything else denied.
+  Domain rules rather than IPs, so CDN rotation does not break it.
+- `bin/run.sh` ensures the network and proxy, then passes
+  `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` and the proxy IP to the app
+  container.
+- `docker/entrypoint.sh` adds, in the same fail-closed style as the existing
+  blocks: `ACCEPT` loopback, `ACCEPT` proxy IP:3128, `ACCEPT` DNS to the pinned
+  resolvers, then `DROP` the rest — each verified with `iptables -C`, and gated
+  on an env var so unproxied runs keep working.
+- `bin/preflight.sh` gains a check that a non-allowlisted host is actually
+  refused.
+
+Settled fact (researched, no longer open): the runtime honours
+`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` (lowercase too) for downloads,
+skill/plugin fetches and model-run children — so a CONNECT proxy carries API
+traffic without TLS interception.
+
+**Open decision — allowlist scope.** Allowing only the provider endpoints,
+GitHub and the Debian mirror blocks web search and arbitrary doc fetching.
+Decide whether that loss is acceptable *before* writing any of it; the
+architecture does not change with the answer, only the ACL contents.
+
+Deliberately out of scope for that pass: host-side key injection. It needs TLS
+interception (a CA baked into the image, mitmproxy), and an allowlist already
+removes the exfiltration target.
