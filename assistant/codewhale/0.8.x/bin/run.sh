@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CodeWhale Consolidated Hardened Workspace Runner (version from ~/.config/codewhale/env)
+# CodeWhale Consolidated Hardened Workspace Runner (version from the env-<line> profile)
 # Loads environment keys, mounts physical PWD, and applies network drop logic.
 # ==============================================================================
 set -euo pipefail
@@ -39,19 +39,15 @@ if [[ -z "$VERSION" ]]; then
 fi
 IMAGE="local/codewhale:v${VERSION}-hardened"
 
-# 2a. Create per-session tools tracking directory (tools files created on-demand by the agent)
+# 2c. Create per-session tools tracking directory (tools files created on-demand by the agent)
 SESSION_DIR="session-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "${PROJECT_ROOT}/sessions/${SESSION_DIR}"
 
-# 3. Rename tmux window and restore on exit
+# 3. Rename tmux window; the restore runs from the shared cleanup trap below.
+original_window=""
 if [[ -n "${TMUX:-}" ]]; then
     original_window=$(tmux display-message -p '#W')
     tmux rename-window "CWT"
-    cleanup() {
-        tmux rename-window "$original_window"
-        "${PROJECT_ROOT}/bin/consolidate-tools.sh" "${SESSION_DIR}" || true
-    }
-    trap cleanup EXIT
 fi
 
 # 4. Parse workspace path and container command
@@ -85,20 +81,60 @@ if [[ ! -d "$TARGET_DIR" ]]; then
     exit 1
 fi
 
+# 4a. Refuse to bind-mount the home directory (or anything containing it) as the
+# workspace. Launching from ~ would otherwise hand the agent ~/.ssh and
+# ~/.config/codewhale/env — the real API keys — read-write.
+HOME_REAL=$(cd "$HOME" && pwd -P)
+if [[ "$TARGET_DIR" == "/" ]] || [[ "$HOME_REAL" == "$TARGET_DIR" ]] || [[ "$HOME_REAL" == "$TARGET_DIR"/* ]]; then
+    echo "❌ Error: refusing to use ${TARGET_DIR} as the workspace" >&2
+    echo "   that path contains your home directory (SSH keys, ${ENV_FILE})" >&2
+    echo "   point at a project instead: ./bin/run.sh /path/to/project" >&2
+    exit 1
+fi
+
 # 5. Maintain State Infrastructure Volume
 VOLUME_NAME="codewhale-home"
 docker volume create "$VOLUME_NAME" >/dev/null
 
-# 6. Fire the Containerized Terminal TUI Session
-# --cap-add=NET_ADMIN grants permission to drop internal private subnet routing routes
+# 6. Pass secrets through a 0600 file instead of argv, so they do not appear in
+#    `ps` output for the lifetime of the docker CLI. Removed by the trap below.
+SECRETS_FILE=$(mktemp "${TMPDIR:-/tmp}/codewhale-env.XXXXXXXX")
+chmod 600 "$SECRETS_FILE"
+{
+    printf 'DEEPSEEK_API_KEY=%s\n' "$DEEPSEEK_API_KEY"
+    printf 'OPENAI_API_KEY=%s\n' "${DASHSCOPE_API_KEY:-}"
+    printf 'ANTHROPIC_API_KEY=%s\n' "${DASHSCOPE_API_KEY:-}"
+} >"$SECRETS_FILE"
+
+cleanup() {
+    rm -f "$SECRETS_FILE"
+    if [[ -n "${TMUX:-}" ]]; then
+        tmux rename-window "${original_window:-}" 2>/dev/null || true
+        "${PROJECT_ROOT}/bin/consolidate-tools.sh" "${SESSION_DIR}" || true
+    fi
+}
+trap cleanup EXIT
+
+# 7. Fire the Containerized Terminal TUI Session
+# --cap-add=NET_ADMIN grants permission to drop internal private subnet routing routes.
+# --cap-drop=NET_RAW removes packet-crafting sockets, which nothing here uses.
+# Limits bound the blast radius of a runaway command; override with env vars.
+# --tmpfs /tmp keeps scratch writes off the container's writable layer.
+CONTAINER_MEMORY="${CODEWHALE_MEMORY:-8g}"
+CONTAINER_TMPFS="${CODEWHALE_TMPFS_SIZE:-1g}"
+
 docker run --rm -it \
   --name "codewhale-session-$(date +%s)" \
   --network bridge \
+  --init \
+  --pids-limit 2048 \
+  --memory "${CONTAINER_MEMORY}" \
+  --memory-swap "${CONTAINER_MEMORY}" \
+  --tmpfs "/tmp:rw,nosuid,size=${CONTAINER_TMPFS}" \
   --cap-add=NET_ADMIN \
-  -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
-  -e OPENAI_API_KEY="${DASHSCOPE_API_KEY:-}" \
+  --cap-drop=NET_RAW \
+  --env-file "$SECRETS_FILE" \
   -e OPENAI_BASE_URL="${DASHSCOPE_OPENAI_URL:-}" \
-  -e ANTHROPIC_API_KEY="${DASHSCOPE_API_KEY:-}" \
   -e ANTHROPIC_BASE_URL="${DASHSCOPE_ANTHROPIC_URL:-}" \
   -e CODEWHALE_PROVIDER="${CODEWHALE_PROVIDER:-}" \
   -e DEEPSEEK_SANDBOX_MODE="workspace-write" \
