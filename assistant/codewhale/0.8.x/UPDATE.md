@@ -169,8 +169,12 @@ Verified 2026-12-11 against `v0.10.4`. Classified by what actually needs work.
 - **Upstream ENTRYPOINT.** The image sets `ENTRYPOINT ["codewhale"]`; our
   Dockerfile overrides it, as before. Upstream does no first-run init work that
   the override would skip.
-- **`scripts/deepseek` / `scripts/qwen`.** `CODEWHALE_PROVIDER` is still a
-  documented variable in 0.10.4 (`docs/ENVIRONMENTS.md`), so the wrappers work.
+- **Provider selection is in-session.** `CODEWHALE_PROVIDER` is still a documented
+  variable in 0.10.4 (`docs/ENVIRONMENTS.md`), but this workspace no longer sets
+  or forwards it: `bin/run.sh` warns and unsets an ambient export, and the
+  provider is chosen with `/provider` or the saved config. The former
+  `scripts/deepseek` / `scripts/qwen` / `scripts/gemini` wrappers were removed
+  for that reason.
 - **Legacy state.** `~/.deepseek/` remains a **read** fallback; the runtime
   always **writes** to `~/.codewhale/`. No state migration is required, and the
   legacy tree is never deleted automatically.

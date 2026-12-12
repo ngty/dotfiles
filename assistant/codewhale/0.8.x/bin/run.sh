@@ -19,12 +19,39 @@ else
     exit 1
 fi
 
-if [[ -z "${DEEPSEEK_API_KEY:-}" ]]; then
-    echo "❌ Error: DEEPSEEK_API_KEY is not populated inside ${ENV_FILE}" >&2
-    exit 1
+# 1a. Require at least one provider credential. The runtime picks the provider
+#     itself (saved config, else its default) and `/provider` switches in-session;
+#     every key present in the env file is forwarded, so any configured provider
+#     is reachable without relaunching.
+#
+#     CODEWHALE_PROVIDER is ignored on purpose: this workspace has one launch
+#     path (scripts/codewhale), and a stray export in a shell rc must not pin the
+#     starting provider behind the session's back.
+if [[ -n "${CODEWHALE_PROVIDER:-}" ]]; then
+    echo "⚠  ignoring CODEWHALE_PROVIDER=${CODEWHALE_PROVIDER} from the environment" >&2
+    echo "   the provider is chosen in-session with /provider (or the saved config)" >&2
+    unset CODEWHALE_PROVIDER
 fi
 
-# 2. Resolve project root (follows symlinks, e.g. ~/bin/deepseek → scripts/deepseek → bin/run.sh)
+# Report only which credentials exist — never the values.
+AVAILABLE=()
+if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
+    AVAILABLE+=(deepseek)
+fi
+if [[ -n "${DASHSCOPE_API_KEY:-}" ]]; then
+    AVAILABLE+=(openai/anthropic)
+fi
+if [[ -n "${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}" ]]; then
+    AVAILABLE+=(google)
+fi
+if [[ ${#AVAILABLE[@]} -eq 0 ]]; then
+    echo "❌ Error: none of DEEPSEEK_API_KEY, DASHSCOPE_API_KEY, GEMINI_API_KEY is set in ${ENV_FILE}" >&2
+    echo "   set the key for at least one provider; see env.sample" >&2
+    exit 1
+fi
+echo "ℹ  credentials forwarded for in-session switching: ${AVAILABLE[*]}" >&2
+
+# 2. Resolve project root (follows symlinks, e.g. ~/bin/codewhale → scripts/codewhale → bin/run.sh)
 PROJECT_ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
 
 # 2a. Load the active version profile — env names the line, the pin lives in it.
@@ -131,9 +158,17 @@ docker volume create "$VOLUME_NAME" >/dev/null
 SECRETS_FILE=$(mktemp "${TMPDIR:-/tmp}/codewhale-env.XXXXXXXX")
 chmod 600 "$SECRETS_FILE"
 {
-    printf 'DEEPSEEK_API_KEY=%s\n' "$DEEPSEEK_API_KEY"
-    printf 'OPENAI_API_KEY=%s\n' "${DASHSCOPE_API_KEY:-}"
-    printf 'ANTHROPIC_API_KEY=%s\n' "${DASHSCOPE_API_KEY:-}"
+    if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
+        printf 'DEEPSEEK_API_KEY=%s\n' "$DEEPSEEK_API_KEY"
+    fi
+    if [[ -n "${DASHSCOPE_API_KEY:-}" ]]; then
+        printf 'OPENAI_API_KEY=%s\n' "$DASHSCOPE_API_KEY"
+        printf 'ANTHROPIC_API_KEY=%s\n' "$DASHSCOPE_API_KEY"
+    fi
+    GEMINI_KEY="${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}"
+    if [[ -n "$GEMINI_KEY" ]]; then
+        printf 'GEMINI_API_KEY=%s\n' "$GEMINI_KEY"
+    fi
 } >"$SECRETS_FILE"
 
 cleanup() {
@@ -166,6 +201,27 @@ if [[ -n "${CODEWHALE_APPROVAL_POLICY:-}" ]]; then
     APPROVAL_ENV=(-e "CODEWHALE_APPROVAL_POLICY=${CODEWHALE_APPROVAL_POLICY}")
 fi
 
+# Base URLs belong to the OpenAI/Anthropic-compatible routes. Pass them only
+# when the profile defines them — an empty OPENAI_BASE_URL= must not shadow the
+# built-in endpoint of a native provider such as `google`.
+BASE_URL_ENV=()
+if [[ -n "${DASHSCOPE_OPENAI_URL:-}" ]]; then
+    BASE_URL_ENV+=(-e "OPENAI_BASE_URL=${DASHSCOPE_OPENAI_URL}")
+fi
+if [[ -n "${DASHSCOPE_ANTHROPIC_URL:-}" ]]; then
+    BASE_URL_ENV+=(-e "ANTHROPIC_BASE_URL=${DASHSCOPE_ANTHROPIC_URL}")
+fi
+
+# Model pins. GOOGLE_MODEL is read only on the `google` route, so it is safe to
+# keep set while a session switches to DeepSeek (verified on 0.10.4: under
+# provider=deepseek it resolves deepseek-flash, model_source "provider default").
+# DEEPSEEK_MODEL is deliberately not forwarded — it is not provider-scoped and
+# would break a Google session.
+MODEL_ENV=()
+if [[ -n "${GOOGLE_MODEL:-}" ]]; then
+    MODEL_ENV+=(-e "GOOGLE_MODEL=${GOOGLE_MODEL}")
+fi
+
 docker run --rm -it \
   --name "codewhale-session-$(date +%s)" \
   --network bridge \
@@ -177,9 +233,8 @@ docker run --rm -it \
   --cap-add=NET_ADMIN \
   --cap-drop=NET_RAW \
   --env-file "$SECRETS_FILE" \
-  -e OPENAI_BASE_URL="${DASHSCOPE_OPENAI_URL:-}" \
-  -e ANTHROPIC_BASE_URL="${DASHSCOPE_ANTHROPIC_URL:-}" \
-  -e CODEWHALE_PROVIDER="${CODEWHALE_PROVIDER:-}" \
+  "${BASE_URL_ENV[@]}" \
+  "${MODEL_ENV[@]}" \
   -e DEEPSEEK_SANDBOX_MODE="workspace-write" \
   -e CODEWHALE_EXECPOLICY="strict" \
   "${APPROVAL_ENV[@]}" \

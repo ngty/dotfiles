@@ -27,6 +27,10 @@ Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWh
   export DASHSCOPE_API_KEY="sk-..."
   export DASHSCOPE_OPENAI_URL="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
 
+  # --- Google Gemini ---
+  export GEMINI_API_KEY="AIza..."   # https://aistudio.google.com/apikey
+  export GOOGLE_MODEL="gemini-3.1-pro-preview"   # google-route model pin
+
   # --- Vulnerability floor (policy, warns below this) ---
   export CODEWHALE_VULN_FLOOR="0.9.0"
 
@@ -49,16 +53,20 @@ Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWh
 # Build the hardened image
 ./bin/build.sh
 
-# Launch with DeepSeek (default)
-./bin/run.sh
-
-# Or launch with a specific provider
-./scripts/deepseek          # DeepSeek
-./scripts/qwen              # Qwen via DashScope
+# Launch on the version line, then pick the provider in-session
+./scripts/codewhale
+./bin/run.sh                            # same launcher without line selection
 ```
 
-> Tip: symlink `scripts/qwen` and `scripts/deepseek` into your `PATH` (e.g. `~/bin/`)
-> to launch with `qwen` / `deepseek` from anywhere.
+Every key present in `~/.config/codewhale/env` is forwarded into the
+container, so one launch serves every configured provider: switch with
+`/provider google`, `/provider deepseek`, or `/provider openai` (no relaunch)
+as long as that provider's key is set there.
+
+> Gemini note: a Gemini app / Google AI Pro **subscription** does not
+> authenticate the API. The `google` provider needs an API key from Google AI
+> Studio, and CodeWhale does not read Google OAuth files. Verified on the 0.10
+> line (0.10.4); the 0.8/0.9 lines are untested with `google`.
 
 ## Build
 
@@ -88,18 +96,15 @@ The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends
 ./bin/run.sh /path/to/project -- bash # Shell in specified directory
 ./bin/run.sh -- codewhale --help      # Pass arguments to codewhale CLI
 
-# Provider wrappers — same args as run.sh, auto-set via CODEWHALE_PROVIDER
-./scripts/deepseek                        # Launch with DeepSeek
-./scripts/deepseek /path/to/project       # DeepSeek in specific workspace
-./scripts/qwen                            # Launch with Qwen (DashScope)
-./scripts/qwen /path/to/project           # Qwen in specific workspace
-
 # Version-line wrapper — picks the image, builds it on demand
 ./scripts/codewhale                       # 10 line (default)
 ./scripts/codewhale 8                     # 0.8 line
 ./scripts/codewhale 9                     # 0.9 line
 ./scripts/codewhale 0.10.5                # an exact version
 ./scripts/codewhale 10 /path/to/proj -- bash   # selector + normal run.sh args
+
+# Provider choice happens in-session, not at launch:
+#   /provider deepseek | openai | anthropic | google
 ```
 
 `scripts/codewhale` selects a version line by sourcing its profile
@@ -119,9 +124,7 @@ bin/
 ├── run.sh                → Orchestrates container launch
 └── consolidate-tools.sh  → Copies session tools into docker/tools.d/
 scripts/
-├── codewhale             → Wrapper: run a version line (8/9/10, default 10)
-├── deepseek              → Wrapper: launch with DeepSeek provider
-└── qwen                  → Wrapper: launch with Qwen (DashScope) provider
+└── codewhale             → Wrapper: run a version line (8/9/10, default 10)
 docker/
 ├── Dockerfile            → Image definition (extends upstream, adds hardening)
 └── entrypoint.sh         → Runtime hardening script (iptables, UID remap, permissions)
@@ -149,7 +152,8 @@ docker/
 - **Additional apt packages**: add them to the `RUN apt-get install` line in `docker/Dockerfile`
 - **Network rules**: modify the iptables blocks in `docker/entrypoint.sh`
 - **Entrypoint behavior**: with no command the entrypoint execs the first runtime it finds — `codewhale-tui` (0.8.x/0.9.x) or `codewhale`/`codew` (0.10.x+). Pass `bash` or `sh` as the first argument to override
-- **Provider switching**: use `/provider deepseek`, `/provider openai` (Qwen OpenAI-compatible), or `/provider anthropic` (Qwen Anthropic-compatible) inside a session. Provider credentials are passed through `run.sh` from `~/.config/codewhale/env`.
+- **Provider switching**: use `/provider deepseek`, `/provider openai` (Qwen OpenAI-compatible), `/provider anthropic` (Qwen Anthropic-compatible), or `/provider google` (Gemini) inside a session. Provider credentials are passed through `run.sh` from `~/.config/codewhale/env` — every key present is forwarded, so one launch serves every configured provider. `run.sh` only requires that at least one of `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY` is set; `CODEWHALE_PROVIDER` from the environment is ignored with a warning so a stale shell export cannot pin the session.
+- **Default models**: DeepSeek uses the provider default (`deepseek-flash`, the same base model as `deepseek-v4-flash`); leave it unset. Gemini is pinned with `GOOGLE_MODEL="gemini-3.1-pro-preview"` in `env`, which `run.sh` forwards. `GOOGLE_MODEL` applies only on the `google` route — verified under `provider=deepseek` it is ignored — and wins over `[providers.google].model` in the state volume, so an in-session model change does not outlive the session. Do **not** pin `DEEPSEEK_MODEL` the same way: it is applied as a generic model override and breaks a Google session with `model … is not available from provider 'google'`.
 
 ## Upgrading
 
