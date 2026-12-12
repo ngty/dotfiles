@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-This is a hardened Docker workspace for running AI coding agents inside a security-constrained container. It builds on the CodeWhale base image and adds network isolation, user remapping, and sandbox enforcement at runtime.
+This is a hardened Docker workspace for running AI coding agents inside a security-constrained container. It builds on the CodeWhale base image and adds network isolation, user remapping, and container-level confinement at runtime. Note that the runtime's *own* OS command sandbox is not enforced on Linux without bubblewrap, which this image does not ship — `sandbox_mode` is advisory here, and the real scoping comes from the bind mounts.
 
 - **Base image**: `ghcr.io/<registry>/codewhale:v${CODEWHALE_VERSION}`. The registry is derived by `bin/build.sh` from the version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later (each org 404s for the other's line). It is never hardcoded.
 - **Version pin**: one declarative file per line — `~/.config/codewhale/env-<line>` (`env-8`, `env-9`, `env-10`), copied from `env-<line>.sample`. `bin/profile.sh` is the only thing that loads them.
@@ -102,6 +102,7 @@ When editing files in this project, observe the following rules:
 - **Do not remove the `CAP_NET_ADMIN` bounding-set drop** in the entrypoint. It is the reason the firewall holds against root inside the container.
 - **Keep the read-only `.git` overlay** in `bin/run.sh`. Every `.git` found under the workspace (root, nested/vendored repos, worktree `.git` files) is bind-mounted read-only over itself; it is the only mechanism preventing history mutation (commit/reset/gc/reflog) from inside the container, and a policy or prompt cannot substitute for a read-only mount. `bin/preflight.sh` only pins the root `.git` on purpose — it is a smoke test of the mechanism, not a reimplementation of the discovery loop.
 - **Do not modify** the UID remapping logic in `entrypoint.sh` — it exists to prevent permission drift on host files. The root-owned-workspace guard in front of it is part of that logic.
+- **Approval relaxation is per-line.** `CODEWHALE_APPROVAL_POLICY` is forwarded by `bin/run.sh` only when the active profile sets it — never hardcode it in the script, and do not set it in `env-8`. Keeping it in `env-10` scopes the relaxed posture to the line that needs it. Note that `permission_posture` in `~/.codewhale/settings.toml` is *shared* state which 0.10.x writes when you use `/config` or `Shift+Tab`, and a saved value there can override the env var; 0.8.66 has no such key (verified with `strings`), so setting it does not leak into the 8 line.
 - **Do not change** the `CODEWHALE_EXECPOLICY` environment variable in `bin/run.sh` without explicit approval. It is inert (see above), so changing it cannot tighten anything; it is kept as a visible statement of intent.
 - **Version pins live only in `env-<line>` profiles.** Never hardcode a version in scripts, the Dockerfile, or docs that read as configuration. `scripts/codewhale` holds no version numbers for exactly this reason.
 - **Do not hardcode the registry.** `bin/build.sh` derives it from the version; a hardcoded org breaks the other line.

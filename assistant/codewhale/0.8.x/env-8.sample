@@ -10,3 +10,7 @@ export CODEWHALE_VERSION="0.8.66"
 
 # 0.8.x is published under ghcr.io/hmbown/codewhale (derived automatically).
 # export CODEWHALE_REGISTRY="ghcr.io/hmbown/codewhale"
+
+# CODEWHALE_APPROVAL_POLICY is deliberately not set on this line: run.sh
+# forwards it only when a profile defines it, so 0.8 keeps its own behaviour
+# (the approval card's `a` key trusts the rest of the session).

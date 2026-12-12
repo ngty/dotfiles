@@ -7,6 +7,18 @@
 # 0.10.5 exists but is too fresh to adopt by policy.
 export CODEWHALE_VERSION="0.10.4"
 
+# Approval prompts. 0.10.x defaults to `on-request`, which asks Allow/Deny for
+# every command. Accepted values (from crates/execpolicy approval_mode.rs):
+#   auto          auto-reviewer approves routine commands, asks on risky ones
+#   bypass        never asks (aliases: yolo, full-access, dontask)
+#   on-request    ask for everything — the runtime default
+#   never         auto-deny instead of asking
+# `auto` keeps a reviewer between a poisoned file and a destructive command;
+# `bypass` trades that for never being interrupted. The container stays capped
+# either way: DEEPSEEK_SANDBOX_MODE=workspace-write is pinned by bin/run.sh, and
+# the .git overlays, egress blocks and resource limits do not depend on this.
+export CODEWHALE_APPROVAL_POLICY="auto"
+
 # Optional per-line registry, winning over derivation for this line only.
 # 0.10.x is published under ghcr.io/codewhale-hq/codewhale.
 # export CODEWHALE_REGISTRY="ghcr.io/codewhale-hq/codewhale"

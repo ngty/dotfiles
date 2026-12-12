@@ -153,6 +153,19 @@ trap cleanup EXIT
 CONTAINER_MEMORY="${CODEWHALE_MEMORY:-8g}"
 CONTAINER_TMPFS="${CODEWHALE_TMPFS_SIZE:-1g}"
 
+# Approval policy is per-line. 0.10.x defaults to `on-request`, which asks for
+# every command; a profile can relax that. Forwarded only when set, so the 0.8
+# line keeps whatever behaviour it has today.
+#   auto   — auto-reviewer approves routine commands, still asks on risky ones
+#   bypass — never asks (aliases: yolo, full-access, dontask, bypass-permissions)
+#   never  — auto-deny instead of asking
+# The sandbox is unaffected: DEEPSEEK_SANDBOX_MODE is pinned to workspace-write
+# below and overrides the baseline that a relaxed approval mode would imply.
+APPROVAL_ENV=()
+if [[ -n "${CODEWHALE_APPROVAL_POLICY:-}" ]]; then
+    APPROVAL_ENV=(-e "CODEWHALE_APPROVAL_POLICY=${CODEWHALE_APPROVAL_POLICY}")
+fi
+
 docker run --rm -it \
   --name "codewhale-session-$(date +%s)" \
   --network bridge \
@@ -169,6 +182,7 @@ docker run --rm -it \
   -e CODEWHALE_PROVIDER="${CODEWHALE_PROVIDER:-}" \
   -e DEEPSEEK_SANDBOX_MODE="workspace-write" \
   -e CODEWHALE_EXECPOLICY="strict" \
+  "${APPROVAL_ENV[@]}" \
   --dns 1.1.1.1 \
   --dns 8.8.8.8 \
   -v "${VOLUME_NAME}:/home/codewhale/.codewhale" \
