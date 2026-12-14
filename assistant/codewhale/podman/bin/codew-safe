@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Launch one hardened CodeWhale session on rootless podman.
+#
+#   ./bin/codew-safe                 # launch in the current directory
+#   ./bin/codew-safe -- bash         # shell instead of the TUI
+#   ./bin/codew-safe -- --version    # arguments go to the container command
+#
+# Forked from codew-safe-v3. The v3 architecture is kept intact: a published
+# image (no build step), an internal network, and an egress proxy that injects
+# the real API key. What is added from the docker workspace is the launcher
+# behaviour — pinned version lines, a stronger workspace guard, unbounded git
+# discovery, and tunable limits.
+#
+# Because this path never builds an image, it needs no container build network,
+# no /dev/net/tun, and no NET_ADMIN. None of the build-time knobs from the
+# docker tree exist here, by design.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+CW_CONFIG_DIR="${CODEWHALE_PODMAN_CONFIG:-${HOME}/.config/codewhale-podman}"
+PROXY_CONFIG_DIR="${CODEWHALE_PROXY_CONFIG:-${HOME}/.config/codewhale-proxy}"
+ENV_FILE="${CW_CONFIG_DIR}/env"
+
+NET_NAME="codewhale-isolated-net"
+PROXY_CONTAINER="codewhale-egress-proxy"
+PROXY_ALIAS="egress-proxy"
+PROXY_PORT="8080"
+CA_CERT="${PROXY_CONFIG_DIR}/certs/mitmproxy-ca-cert.pem"
+
+# Capture a caller-provided version before the env file can overwrite it.
+VERSION_OVERRIDE="${CODEWHALE_VERSION:-}"
+
+usage() {
+    cat <<'EOF'
+usage: codew-safe [--] [container command...]
+
+  Launch a hardened CodeWhale session in the current directory.
+
+  ./bin/codew-safe               # CodeWhale TUI
+  ./bin/codew-safe -- bash       # a shell in the same hardened container
+  ./bin/codew-safe -- --version  # arguments to the container command
+
+Version comes from a profile (~/.config/codewhale-podman/env-<line>), selected
+with CODEWHALE_ENV_PROFILE (default env-10) or pinned directly:
+
+  CODEWHALE_VERSION=0.10.4 ./bin/codew-safe
+
+The workspace must be a project directory, not $HOME or an ancestor of it.
+EOF
+}
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    usage
+    exit 0
+fi
+
+# Load the optional base env (floor, default line, limits). Credentials do NOT
+# live here: the real key belongs to the proxy (secrets.env), and the agent only
+# ever receives a dummy value.
+if [ -f "$ENV_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$ENV_FILE"
+fi
+
+# shellcheck source=bin/profile.sh
+. "${SCRIPT_DIR}/profile.sh"
+
+VERSION="${VERSION_OVERRIDE:-${CODEWHALE_VERSION:-}}"
+if [ -z "$VERSION" ]; then
+    echo "❌ Error: CODEWHALE_VERSION is not set (profile ${CW_CONFIG_DIR}/${CODEWHALE_ENV_PROFILE:-env-10})" >&2
+    exit 1
+fi
+
+# Derive the upstream registry from the version, exactly as the docker tree
+# does: 0.8.x/0.9.x live under hmbown, 0.10.x+ under codewhale-hq.
+VERSION_BARE="${VERSION#v}"
+VERSION_MAJOR="${VERSION_BARE%%.*}"
+VERSION_REST="${VERSION_BARE#*.}"
+VERSION_MINOR="${VERSION_REST%%.*}"
+case "${VERSION_MAJOR}:${VERSION_MINOR}" in
+    *[!0-9:]* | :* | *:)
+        echo "❌ Error: CODEWHALE_VERSION '${VERSION}' is not a numeric x.y.z version" >&2
+        exit 1
+        ;;
+esac
+if [ "$VERSION_MAJOR" -gt 0 ] || [ "$VERSION_MINOR" -ge 10 ]; then
+    DERIVED_REGISTRY="ghcr.io/codewhale-hq/codewhale"
+else
+    DERIVED_REGISTRY="ghcr.io/hmbown/codewhale"
+fi
+REGISTRY="${CODEWHALE_REGISTRY:-$DERIVED_REGISTRY}"
+IMAGE="${REGISTRY}:v${VERSION}"
+
+# Warn — never block — when the selected line sits below the recorded floor.
+if [ -n "${CODEWHALE_VULN_FLOOR:-}" ] && [ "$VERSION" != "${CODEWHALE_VULN_FLOOR#v}" ]; then
+    if printf '%s\n%s\n' "${VERSION#v}" "${CODEWHALE_VULN_FLOOR#v}" | sort -V -C; then
+        echo "⚠  ${VERSION} is below CODEWHALE_VULN_FLOOR (${CODEWHALE_VULN_FLOOR})" >&2
+    fi
+fi
+
+# 1. Workspace guard. Mounting $HOME (or an ancestor) would hand the agent
+#    ~/.ssh and the proxy's secrets.env read-write. Checked against the
+#    physical path so a symlink cannot slip past it.
+TARGET_DIR="$(pwd -P)"
+HOME_REAL="$(cd "$HOME" && pwd -P)"
+case "$TARGET_DIR" in
+    / | /etc | /usr | /var | /boot | /root)
+        echo "❌ Error: refusing to use ${TARGET_DIR} as the workspace" >&2
+        exit 1
+        ;;
+esac
+if [ "$TARGET_DIR" = "$HOME_REAL" ] || [ "${HOME_REAL#"$TARGET_DIR"/}" != "$HOME_REAL" ]; then
+    echo "❌ Error: refusing to use ${TARGET_DIR} as the workspace" >&2
+    echo "   that path contains your home directory (SSH keys, proxy secrets)" >&2
+    echo "   cd into a project instead" >&2
+    exit 1
+fi
+
+# 2. The shared egress proxy is a hard prerequisite: on an internal network it
+#    is the only route out, so a missing proxy means a dead session. Start it
+#    if it exists but is stopped; refuse if it cannot be started.
+proxy_running() {
+    podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER" 2>/dev/null | grep -qx true
+}
+
+if ! proxy_running; then
+    if [ -x "${SCRIPT_DIR}/codew-proxy" ]; then
+        echo "ℹ  starting ${PROXY_CONTAINER}" >&2
+        "${SCRIPT_DIR}/codew-proxy" start >&2
+    elif command -v codew-proxy >/dev/null 2>&1; then
+        echo "ℹ  starting ${PROXY_CONTAINER}" >&2
+        codew-proxy start >&2
+    else
+        echo "❌ Error: '${PROXY_CONTAINER}' is not running and codew-proxy was not found" >&2
+        exit 1
+    fi
+fi
+if ! proxy_running; then
+    echo "❌ Error: '${PROXY_CONTAINER}' did not start; see its logs" >&2
+    exit 1
+fi
+
+if [ ! -f "$CA_CERT" ]; then
+    echo "❌ Error: proxy CA certificate missing at ${CA_CERT}" >&2
+    echo "   regenerate it with: codew-proxy restart" >&2
+    exit 1
+fi
+
+# 3. Per-project state volume, so concurrent repositories cannot fight over one
+#    SQLite database or bleed prompts into each other (v3 behaviour).
+PROJECT_HASH="$(printf '%s' "$TARGET_DIR" | sha256sum | cut -c1-12)"
+VOLUME_NAME="codewhale-home-${PROJECT_HASH}"
+podman volume exists "$VOLUME_NAME" 2>/dev/null || podman volume create "$VOLUME_NAME" >/dev/null
+
+extra_mounts=()
+GIT_COUNT=0
+
+# 4. Pin every .git read-only — top-level, nested, and worktree `.git` files.
+#    Unbounded depth (v3 stopped at 4), because a vendored repo deeper than that
+#    would otherwise keep a writable history.
+while IFS= read -r -d '' gitpath; do
+    rel_path="${gitpath#"$TARGET_DIR"/}"
+    case "$gitpath" in
+        *:*)
+            echo "⚠  skipping ${gitpath} — a colon breaks the podman mount spec" >&2
+            continue
+            ;;
+    esac
+    extra_mounts+=(-v "${gitpath}:/workspace/${rel_path}:ro,Z")
+    GIT_COUNT=$((GIT_COUNT + 1))
+done < <(find "$TARGET_DIR" -name .git -prune -print0 2>/dev/null)
+
+echo "ℹ  ${GIT_COUNT} git path(s) pinned read-only" >&2
+
+# 5. Mask active .env* files (v3 behaviour); templates stay readable.
+while IFS= read -r -d '' envfile; do
+    rel_path="${envfile#"$TARGET_DIR"/}"
+    extra_mounts+=(-v "/dev/null:/workspace/${rel_path}:ro")
+done < <(find "$TARGET_DIR" -maxdepth 4 -name '.env*' -type f \
+    ! -name '*.example' ! -name '*.sample' ! -name '*.template' -print0 2>/dev/null)
+
+# 6. Limits. Defaults match v3 (4g / 256); relax per session with env vars.
+MEMORY="${CODEWHALE_MEMORY:-4g}"
+PIDS="${CODEWHALE_PIDS:-256}"
+TMPFS_SIZE="${CODEWHALE_TMPFS_SIZE:-512m}"
+
+# Approval posture is a runtime setting; forwarded only when the profile sets it
+# (ported from the docker tree, where it is per-line on purpose).
+APPROVAL_ENV=()
+if [ -n "${CODEWHALE_APPROVAL_POLICY:-}" ]; then
+    APPROVAL_ENV=(-e "CODEWHALE_APPROVAL_POLICY=${CODEWHALE_APPROVAL_POLICY}")
+fi
+
+# A stale shell export must not pin the provider behind the session's back.
+if [ -n "${CODEWHALE_PROVIDER:-}" ]; then
+    echo "⚠  ignoring CODEWHALE_PROVIDER=${CODEWHALE_PROVIDER}; choose it in-session" >&2
+    unset CODEWHALE_PROVIDER
+fi
+
+# Drop a single leading `--`, so `codew-safe -- bash` and `codew-safe bash`
+# behave the same.
+if [ "${1:-}" = "--" ]; then
+    shift
+fi
+
+echo "ℹ  ${IMAGE} on ${NET_NAME} (volume ${VOLUME_NAME})" >&2
+
+# 7. Launch. Hardening is v3's: unprivileged uid via keep-id, no capabilities,
+#    no privilege escalation, immutable rootfs, capped memory/PIDs, and no route
+#    that bypasses the proxy.
+exec podman run --rm -it \
+    --name "codewhale-session-$(date +%s)-$$" \
+    --userns=keep-id \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --read-only \
+    --tmpfs "/tmp:rw,noexec,nosuid,size=${TMPFS_SIZE}" \
+    --tmpfs "/home/codewhale/.cache:rw,nosuid,size=${TMPFS_SIZE}" \
+    --memory "${MEMORY}" \
+    --pids-limit "${PIDS}" \
+    --network="${NET_NAME}" \
+    -e "HTTP_PROXY=http://${PROXY_ALIAS}:${PROXY_PORT}" \
+    -e "HTTPS_PROXY=http://${PROXY_ALIAS}:${PROXY_PORT}" \
+    -e "NO_PROXY=localhost,127.0.0.1" \
+    -e 'DEEPSEEK_API_KEY=[redacted]' \
+    -e "SSL_CERT_FILE=/etc/ssl/certs/codewhale-proxy-ca.crt" \
+    -e "REQUESTS_CA_BUNDLE=/etc/ssl/certs/codewhale-proxy-ca.crt" \
+    -e "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/codewhale-proxy-ca.crt" \
+    -e "GIT_OPTIONAL_LOCKS=0" \
+    "${APPROVAL_ENV[@]}" \
+    -v "${VOLUME_NAME}:/home/codewhale/.codewhale" \
+    -v "${CA_CERT}:/etc/ssl/certs/codewhale-proxy-ca.crt:ro,Z" \
+    -v "${TARGET_DIR}:/workspace:Z" \
+    "${extra_mounts[@]}" \
+    -w /workspace \
+    "$IMAGE" "$@"

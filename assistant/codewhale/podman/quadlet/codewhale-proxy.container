@@ -1,0 +1,20 @@
+[Unit]
+Description=CodeWhale Credential-Injecting Egress Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=codewhale-egress-proxy
+Image=docker.io/mitmproxy/mitmproxy:latest
+Exec=mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn
+Network=default
+Network=codewhale-isolated-net.network:alias=egress-proxy
+Volume=%h/.config/codewhale-proxy:/config:ro,Z
+Volume=%h/.config/codewhale-proxy/certs:/home/mitmproxy/.mitmproxy:Z
+
+[Service]
+Restart=always
+TimeoutStartSec=30
+
+[Install]
+WantedBy=default.target

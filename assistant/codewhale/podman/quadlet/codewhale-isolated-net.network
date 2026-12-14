@@ -1,0 +1,6 @@
+[Unit]
+Description=CodeWhale Isolated Internal Podman Network
+
+[Network]
+Internal=true
+NetworkName=codewhale-isolated-net

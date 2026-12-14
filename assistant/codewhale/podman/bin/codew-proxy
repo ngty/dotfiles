@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_DIR="$HOME/.config/codewhale-proxy"
+CERTS_DIR="$CONFIG_DIR/certs"
+ALLOWLIST_FILE="$CONFIG_DIR/allowlist.txt"
+SECRETS_FILE="$CONFIG_DIR/secrets.env"
+ADDON_FILE="$CONFIG_DIR/addon.py"
+
+NET_NAME="codewhale-isolated-net"
+PROXY_CONTAINER="codewhale-egress-proxy"
+MITM_IMAGE="docker.io/mitmproxy/mitmproxy:latest"
+
+mkdir -p "$CONFIG_DIR" "$CERTS_DIR"
+
+ensure_files() {
+  if [[ ! -f "$ALLOWLIST_FILE" ]]; then
+    cat << 'EOF' > "$ALLOWLIST_FILE"
+# CodeWhale Outbound Domain Allowlist
+# One domain per line. Supports exact domains (api.deepseek.com) and wildcards (*.github.com).
+# Changes take effect immediately on the next request (no proxy restart required).
+
+api.deepseek.com
+
+# Optional package registries & git hosts (GET/HEAD only by default; uncomment if needed):
+# pypi.org
+# files.pythonhosted.org
+# registry.npmjs.org
+# registry.yarnpkg.com
+# crates.io
+# static.crates.io
+# proxy.golang.org
+# sum.golang.org
+# github.com
+# *.githubusercontent.com
+EOF
+    echo "Created default allowlist at $ALLOWLIST_FILE"
+  fi
+
+  if [[ ! -f "$SECRETS_FILE" ]]; then
+    echo "Secrets file '$SECRETS_FILE' not found."
+    read -rsp "Enter your DeepSeek API Key (input hidden): " api_key
+    echo ""
+    if [[ -z "$api_key" ]]; then
+      echo "Error: API key cannot be empty." >&2
+      exit 1
+    fi
+    cat << EOF > "$SECRETS_FILE"
+# CodeWhale Proxy Credentials
+# Changes take effect immediately on the next request (no proxy restart needed).
+DEEPSEEK_API_KEY=$api_key
+EOF
+    unset api_key
+    chmod 600 "$SECRETS_FILE"
+    echo "Saved credentials to $SECRETS_FILE (chmod 600)."
+  else
+    chmod 600 "$SECRETS_FILE"
+  fi
+
+  cat << 'EOF' > "$ADDON_FILE"
+import fnmatch
+import os
+from mitmproxy import http, ctx
+
+ALLOWLIST_PATH = "/config/allowlist.txt"
+SECRETS_PATH = "/config/secrets.env"
+DEEPSEEK_HOST = "api.deepseek.com"
+ALLOWED_READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def load_allowlist():
+    patterns = []
+    if not os.path.exists(ALLOWLIST_PATH):
+        return patterns
+    with open(ALLOWLIST_PATH, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip().lower()
+            if line:
+                line = line.removeprefix("https://").removeprefix("http://").rstrip("/")
+                patterns.append(line)
+    return patterns
+
+
+def load_secret(key_name: str) -> str:
+    if not os.path.exists(SECRETS_PATH):
+        return ""
+    with open(SECRETS_PATH, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == key_name:
+                return v.strip().strip('"').strip("'")
+    return ""
+
+
+def is_allowed(host: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        if pattern.startswith("*."):
+            base = pattern[2:]
+            if host == base or fnmatch.fnmatch(host, pattern):
+                return True
+        elif host == pattern:
+            return True
+    return False
+
+
+def request(flow: http.HTTPFlow) -> None:
+    host = flow.request.pretty_host.lower()
+    method = flow.request.method.upper()
+    allowed_patterns = load_allowlist()
+
+    # 1. Domain allowlist check
+    if not is_allowed(host, allowed_patterns):
+        ctx.log.warn(f"[BLOCKED-DOMAIN] Denied {method} request to {host}")
+        flow.response = http.Response.make(
+            403,
+            f"Blocked by CodeWhale egress proxy: '{host}' is not in allowlist.txt\n".encode(),
+            {"Content-Type": "text/plain"},
+        )
+        return
+
+    # 2. LLM API route: allow POST and inject real Bearer token
+    if host == DEEPSEEK_HOST:
+        real_key = load_secret("DEEPSEEK_API_KEY")
+        if real_key:
+            flow.request.headers["Authorization"] = f"Bearer {real_key}"
+        return
+
+    # 3. Non-LLM allowlisted domains: strip any Authorization headers & block write methods (POST/PUT/PATCH/DELETE)
+    if "Authorization" in flow.request.headers:
+        del flow.request.headers["Authorization"]
+
+    if method not in ALLOWED_READ_METHODS:
+        ctx.log.warn(f"[BLOCKED-METHOD] Denied {method} upload/write to non-LLM host {host}")
+        flow.response = http.Response.make(
+            405,
+            f"Blocked by CodeWhale egress proxy: HTTP {method} is disabled for '{host}' (read-only allowlist)\n".encode(),
+            {"Content-Type": "text/plain"},
+        )
+EOF
+}
+
+ensure_network() {
+  if ! podman network exists "$NET_NAME" 2>/dev/null; then
+    echo "Creating isolated internal Podman network '$NET_NAME'..."
+    podman network create --internal "$NET_NAME" >/dev/null
+  fi
+}
+
+start_proxy() {
+  ensure_files
+  ensure_network
+
+  if podman container exists "$PROXY_CONTAINER" 2>/dev/null; then
+    if [[ "$(podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER")" == "true" ]]; then
+      echo "Proxy '$PROXY_CONTAINER' is already running."
+      return 0
+    fi
+    podman rm -f "$PROXY_CONTAINER" >/dev/null
+  fi
+
+  echo "Starting hardened credential-injecting egress proxy..."
+  podman run -d     --name "$PROXY_CONTAINER"     --restart unless-stopped     --network default     -v "$CONFIG_DIR:/config:ro,Z"     -v "$CERTS_DIR:/home/mitmproxy/.mitmproxy:Z"     "$MITM_IMAGE"     mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn >/dev/null
+
+  podman network connect --alias egress-proxy "$NET_NAME" "$PROXY_CONTAINER"
+
+  for _ in {1..15}; do
+    if [[ -f "$CERTS_DIR/mitmproxy-ca-cert.pem" ]]; then
+      break
+    fi
+    sleep 0.5
+  done
+
+  if [[ ! -f "$CERTS_DIR/mitmproxy-ca-cert.pem" ]]; then
+    echo "Warning: CA cert not generated yet. Check 'podman logs $PROXY_CONTAINER'." >&2
+  else
+    echo "Proxy ready!"
+    echo "  Allowlist : $ALLOWLIST_FILE (live-reloaded, read-only methods on non-LLM hosts)"
+    echo "  Secrets   : $SECRETS_FILE (live-reloaded)"
+  fi
+}
+
+stop_proxy() {
+  if podman container exists "$PROXY_CONTAINER" 2>/dev/null; then
+    podman rm -f "$PROXY_CONTAINER" >/dev/null
+    echo "Stopped '$PROXY_CONTAINER'."
+  else
+    echo "Proxy is not running."
+  fi
+}
+
+status_proxy() {
+  if podman container exists "$PROXY_CONTAINER" 2>/dev/null &&      [[ "$(podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER")" == "true" ]]; then
+    echo "Status: RUNNING ($PROXY_CONTAINER)"
+    echo "Allowlist: $ALLOWLIST_FILE"
+    echo "Secrets  : $SECRETS_FILE"
+  else
+    echo "Status: STOPPED"
+    exit 1
+  fi
+}
+
+case "${1:-start}" in
+  start)
+    start_proxy
+    ;;
+  stop)
+    stop_proxy
+    ;;
+  restart)
+    stop_proxy
+    start_proxy
+    ;;
+  status)
+    status_proxy
+    ;;
+  logs)
+    podman logs -f "$PROXY_CONTAINER"
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart|status|logs}" >&2
+    exit 1
+    ;;
+esac

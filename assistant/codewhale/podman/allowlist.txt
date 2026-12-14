@@ -1,0 +1,22 @@
+# CodeWhale Outbound Domain Allowlist
+# One domain per line. Supports exact domains (api.deepseek.com) and wildcards (*.github.com).
+# Changes take effect immediately on the next request (no proxy restart required).
+#
+# Security Note:
+# - api.deepseek.com allows POST requests and receives injected Authorization headers.
+# - All other allowlisted domains are restricted to read-only GET/HEAD/OPTIONS requests
+#   with Authorization headers stripped to prevent data exfiltration.
+
+api.deepseek.com
+
+# Optional package registries & git hosts (uncomment if needed):
+# pypi.org
+# files.pythonhosted.org
+# registry.npmjs.org
+# registry.yarnpkg.com
+# crates.io
+# static.crates.io
+# proxy.golang.org
+# sum.golang.org
+# github.com
+# *.githubusercontent.com

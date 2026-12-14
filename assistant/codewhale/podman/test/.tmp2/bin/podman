@@ -1,0 +1,9 @@
+#!/bin/sh
+case "$*" in
+    info*) exit 0 ;;
+    "network exists "*) exit 0 ;;
+    "network inspect "*) printf '%s\n' "${PODMAN_INTERNAL:-true}" ;;
+    *"Range"*|*NetworkSettings*) printf 'codewhale-isolated-net\n' ;;
+    "inspect -f {{.State.Running}} "*) printf '%s\n' "${PODMAN_PROXY_RUNNING:-true}" ;;
+    *) exit 0 ;;
+esac
