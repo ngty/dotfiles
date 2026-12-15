@@ -113,7 +113,7 @@ not available here.
 ## Tests
 
 ```sh
-./test/launcher-test.sh    # 17 assertions: pinning, guard, mounts, masking, no build
+./test/launcher-test.sh    # 18 assertions: pinning, guard, mounts, masking, no build, proxy networks
 ./test/preflight-test.sh   # 8 assertions: network/secret/allowlist policy
 ```
 

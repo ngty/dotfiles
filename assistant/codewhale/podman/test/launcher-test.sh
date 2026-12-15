@@ -32,6 +32,7 @@ case "\$*" in
     "network exists "*) exit 0 ;;
     "network inspect "*) printf 'true\n' ;;
     "volume exists "*) exit 0 ;;
+    "container exists "*) exit "\${FAKE_CONTAINER_EXISTS:-0}" ;;
     *) exit 0 ;;
 esac
 EOF
@@ -42,6 +43,9 @@ printf '%s\n' 'export CODEWHALE_VULN_FLOOR="0.9.0"' >"$HOME_T/.config/codewhale-
 printf '%s\n' 'export CODEWHALE_VERSION="0.8.66"' >"$HOME_T/.config/codewhale-podman/env-8"
 printf '%s\n' 'export CODEWHALE_VERSION="0.10.4"' >"$HOME_T/.config/codewhale-podman/env-10"
 : >"$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
+printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
 
 project="$T/.tmp/proj"
 mkdir -p "$project/sub/.git" "$project/.env" 2>/dev/null || true
@@ -131,6 +135,11 @@ run "missing CA cert refuses" 1 "CA certificate missing" "-" -- \
     bash -c 'mv "$HOME/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem" /tmp/ca.$$; \
              "'"$ROOT"'/bin/codewhale" 10 -- true; rc=$?; \
              mv /tmp/ca.$$ "$HOME/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"; exit $rc'
+
+run "proxy attaches both networks in one run" 0 \
+    "--network bridge --network codewhale-isolated-net:alias=egress-proxy" \
+    "network connect" -- \
+    env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 
 echo
 echo "passed=$PASS failed=$FAIL"

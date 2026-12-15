@@ -5,9 +5,9 @@ Wants=network-online.target
 
 [Container]
 ContainerName=codewhale-egress-proxy
-Image=docker.io/mitmproxy/mitmproxy:latest
+Image=docker.io/mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4
 Exec=mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn
-Network=default
+Network=bridge
 Network=codewhale-isolated-net.network:alias=egress-proxy
 Volume=%h/.config/codewhale-proxy:/config:ro,Z
 Volume=%h/.config/codewhale-proxy/certs:/home/mitmproxy/.mitmproxy:Z

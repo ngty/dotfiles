@@ -9,7 +9,7 @@ ADDON_FILE="$CONFIG_DIR/addon.py"
 
 NET_NAME="codewhale-isolated-net"
 PROXY_CONTAINER="codewhale-egress-proxy"
-MITM_IMAGE="docker.io/mitmproxy/mitmproxy:latest"
+MITM_IMAGE="docker.io/mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4"
 
 mkdir -p "$CONFIG_DIR" "$CERTS_DIR"
 
@@ -162,9 +162,11 @@ start_proxy() {
   fi
 
   echo "Starting hardened credential-injecting egress proxy..."
-  podman run -d     --name "$PROXY_CONTAINER"     --restart unless-stopped     --network default     -v "$CONFIG_DIR:/config:ro,Z"     -v "$CERTS_DIR:/home/mitmproxy/.mitmproxy:Z"     "$MITM_IMAGE"     mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn >/dev/null
-
-  podman network connect --alias egress-proxy "$NET_NAME" "$PROXY_CONTAINER"
+  # Attach both networks in the single `podman run`: rootless Podman turns a
+  # bare `--network default` into pasta/slirp4netns mode, which cannot later be
+  # joined to a second network (`podman network connect` rejects it with
+  # `"pasta" is not supported: invalid network mode`).
+  podman run -d     --name "$PROXY_CONTAINER"     --restart unless-stopped     --network bridge     --network "${NET_NAME}:alias=egress-proxy"     -v "$CONFIG_DIR:/config:ro,Z"     -v "$CERTS_DIR:/home/mitmproxy/.mitmproxy:Z"     "$MITM_IMAGE"     mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn >/dev/null
 
   for _ in {1..15}; do
     if [[ -f "$CERTS_DIR/mitmproxy-ca-cert.pem" ]]; then
