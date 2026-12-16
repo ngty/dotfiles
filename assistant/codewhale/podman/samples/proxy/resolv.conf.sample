@@ -1,0 +1,11 @@
+# CodeWhale proxy upstream DNS — TEMPLATE
+#
+# Copied to ~/.config/codewhale-proxy/resolv.conf by `codew-proxy start` when
+# missing. Run `codew-proxy restart` after editing.
+#
+# Only the FIRST `nameserver` line is used. The proxy sits on an internal
+# network whose own resolver cannot reach the internet; podman keeps that
+# resolver first whenever more than one --dns is given, which breaks lookups.
+# Use your LAN/corporate resolver here if public DNS is blocked.
+
+nameserver 1.1.1.1

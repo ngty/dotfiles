@@ -141,6 +141,19 @@ run "proxy attaches both networks in one run" 0 \
     "network connect" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 
+run "proxy seeds allowlist and resolv.conf from samples" 0 "Created" "-" -- \
+    bash -c 'rm -f "$HOME/.config/codewhale-proxy/"{allowlist.txt,resolv.conf}; \
+             FAKE_CONTAINER_EXISTS=1 "'"$ROOT"'/bin/codew-proxy" start; rc=$?; \
+             test -f "$HOME/.config/codewhale-proxy/allowlist.txt" && \
+             test -f "$HOME/.config/codewhale-proxy/resolv.conf"; exit $rc'
+
+run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/etc/resolv.conf" -- \
+    env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
+
+printf '# note\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n' >"$HOME_T/.config/codewhale-proxy/resolv.conf"
+run "proxy keeps an edited resolv.conf, first nameserver only" 0 "--dns 9.9.9.9 " "--dns 8.8.8.8" -- \
+    env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
+
 echo
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]

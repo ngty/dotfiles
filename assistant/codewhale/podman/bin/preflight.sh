@@ -9,6 +9,9 @@
 #            container on the isolated network starts, is mounted at /workspace,
 #            and has no direct default route.
 #
+# Without --full the live contract is reported as NOT RUN (untested), never as
+# a pass or a failure.
+#
 # Exit status: 0 = all checks passed, 1 = at least one failed, 2 = cannot run.
 set -uo pipefail
 
@@ -188,7 +191,7 @@ if [ -f "$SECRETS" ]; then
         fail "DEEPSEEK_API_KEY is empty in secrets.env" "fill it in; the proxy injects it at the TLS layer"
     fi
 else
-    fail "secrets.env missing at ${SECRETS}" "cp secrets.env.sample ${SECRETS} && chmod 600 ${SECRETS}"
+    fail "secrets.env missing at ${SECRETS}" "cp samples/proxy/secrets.env.sample ${SECRETS} && chmod 600 ${SECRETS}"
 fi
 
 # ── 6. version pin ──────────────────────────────────────────────────────────
@@ -219,13 +222,15 @@ fi
 
 # ── 7. optional live contract ───────────────────────────────────────────────
 section "Live contract (--full)"
+LIVE_RAN=0
 if [ "$FULL" -eq 0 ]; then
-    skip "end-to-end check (pass --full to run it)"
+    skip "end-to-end check NOT RUN — untested, not a failure (pass --full to run it)"
 elif [ -z "$IMAGE" ]; then
-    skip "end-to-end check (no image resolved)"
+    skip "end-to-end check NOT RUN — untested (no image resolved)"
 elif [ "$FAIL" -gt 0 ]; then
-    skip "end-to-end check (earlier checks failed)"
+    skip "end-to-end check NOT RUN — untested (earlier checks failed)"
 else
+    LIVE_RAN=1
     if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
         note "pulling ${IMAGE}"
         podman pull "$IMAGE" >/dev/null 2>&1 || true
@@ -236,8 +241,9 @@ else
         OUT="$(podman run --rm --userns=keep-id --cap-drop=ALL \
             --security-opt=no-new-privileges --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --entrypoint sh \
             --network="$NET_NAME" -v "${PWD}:/workspace:Z" -w /workspace \
-            "$IMAGE" sh -c 'echo ALIVE=1; cat /proc/net/route' 2>&1)"
+            "$IMAGE" -c 'echo ALIVE=1; cat /proc/net/route' 2>&1)"
 
         if printf '%s' "$OUT" | grep -q 'ALIVE=1'; then
             pass "hardened container starts on '${NET_NAME}'"
@@ -261,5 +267,9 @@ if [ "$FAIL" -gt 0 ]; then
     printf 'preflight: NOT ready\n'
     exit 1
 fi
-printf 'preflight: ready\n'
+if [ "$LIVE_RAN" -eq 1 ]; then
+    printf 'preflight: ready\n'
+else
+    printf 'preflight: ready (static checks only; live contract untested — run with --full)\n'
+fi
 exit 0

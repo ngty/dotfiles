@@ -28,10 +28,11 @@ tree rather than being bolted onto the docker launcher.
 | `bin/codew-proxy` | Egress proxy manager (fork of v3: `start`/`stop`/`restart`/`status`/`logs`) |
 | `bin/preflight.sh` | Readiness gate; `--full` boots the pinned image and checks the network |
 | `bin/profile.sh` | Sourced: resolves `env-<line>` → `CODEWHALE_VERSION` |
-| `env.sample` | Base env: floor, default line, limits. **No API keys** |
-| `env-<line>.sample` | Per-line pin; the only place a version is recorded |
-| `allowlist.txt` | Egress allowlist template |
-| `secrets.env.sample` | Proxy credential template (real file lives in `~/.config/codewhale-proxy`) |
+| `samples/podman/env.sample` | Base env: floor, default line, limits. **No API keys** |
+| `samples/podman/env-<line>.sample` | Per-line pin; the only place a version is recorded |
+| `samples/proxy/allowlist.txt.sample` | Egress allowlist template |
+| `samples/proxy/resolv.conf.sample` | Proxy upstream DNS template |
+| `samples/proxy/secrets.env.sample` | Proxy credential template (real file lives in `~/.config/codewhale-proxy`) |
 | `quadlet/` | Optional systemd units for the proxy and the isolated network |
 | `test/` | Stub-podman suites; no daemon required |
 
@@ -40,14 +41,22 @@ tree rather than being bolted onto the docker launcher.
 ```sh
 mkdir -p ~/.local/bin ~/.config/codewhale-podman ~/.config/codewhale-proxy
 cp bin/codew-safe bin/codewhale bin/codew-proxy bin/preflight.sh ~/.local/bin/
-cp env.sample    ~/.config/codewhale-podman/env
-cp env-10.sample ~/.config/codewhale-podman/env-10
-cp env-8.sample  ~/.config/codewhale-podman/env-8
-cp allowlist.txt ~/.config/codewhale-proxy/allowlist.txt
-cp secrets.env.sample ~/.config/codewhale-proxy/secrets.env
+cp samples/podman/env.sample    ~/.config/codewhale-podman/env
+cp samples/podman/env-10.sample ~/.config/codewhale-podman/env-10
+cp samples/podman/env-8.sample  ~/.config/codewhale-podman/env-8
+cp samples/proxy/allowlist.txt.sample ~/.config/codewhale-proxy/allowlist.txt
+cp samples/proxy/resolv.conf.sample ~/.config/codewhale-proxy/resolv.conf
+cp samples/proxy/secrets.env.sample ~/.config/codewhale-proxy/secrets.env
 chmod 600 ~/.config/codewhale-proxy/secrets.env
 chmod +x ~/.local/bin/codew-safe ~/.local/bin/codewhale ~/.local/bin/codew-proxy ~/.local/bin/preflight.sh
 ```
+
+`codew-proxy start` also seeds any missing `allowlist.txt` / `resolv.conf` in
+`~/.config/codewhale-proxy` from the `*.sample` files (it looks in `samples/`
+next to `bin/`, or in `$CODEWHALE_SAMPLES_DIR`) and never overwrites existing ones.
+`resolv.conf` sets the proxy's upstream DNS (first `nameserver` only); run
+`codew-proxy restart` after editing it. The quadlet unit hard-codes the same
+resolver (`DNS=` in `quadlet/codewhale-proxy.container`); keep the two in sync.
 
 > If v3 is already running, **skip the network/proxy steps**: this tree reuses
 > the same container names, network name and `~/.config/codewhale-proxy`, so an
@@ -57,7 +66,8 @@ Fill in `~/.config/codewhale-proxy/secrets.env`, then:
 
 ```sh
 codew-proxy start          # or use the quadlets in quadlet/
-preflight.sh               # expect "preflight: ready"
+preflight.sh               # expect "preflight: ready" (live contract untested)
+preflight.sh --full        # actually runs the live contract
 ```
 
 ## Use
@@ -113,7 +123,7 @@ not available here.
 ## Tests
 
 ```sh
-./test/launcher-test.sh    # 18 assertions: pinning, guard, mounts, masking, no build, proxy networks
+./test/launcher-test.sh    # 21 assertions: pinning, guard, mounts, masking, no build, proxy networks/DNS/seeding
 ./test/preflight-test.sh   # 8 assertions: network/secret/allowlist policy
 ```
 
@@ -124,5 +134,6 @@ Both use a stub `podman`; no daemon is needed.
 No live podman daemon was available while building this tree. Untested here:
 real `podman run` with `--userns=keep-id` plus `:Z` on this host's SELinux
 policy, actual proxy interception, and `--full`'s no-default-route check against
-a real network. Run `preflight.sh` then `preflight.sh --full` on the target
+a real network. Plain `preflight.sh` reports the live contract as NOT RUN (untested, not a
+failure). Run `preflight.sh` then `preflight.sh --full` on the target
 host before trusting a session.

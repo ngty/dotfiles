@@ -22,6 +22,6 @@ if [ -f "$CW_PROFILE_FILE" ]; then
     . "$CW_PROFILE_FILE"
 else
     printf 'codewhale-podman: profile not found: %s\n' "$CW_PROFILE_FILE" >&2
-    printf 'codewhale-podman: deploy it with: cp %s.sample %s\n' "$CW_PROFILE" "$CW_PROFILE_FILE" >&2
+    printf 'codewhale-podman: deploy it with: cp samples/podman/%s.sample %s\n' "$CW_PROFILE" "$CW_PROFILE_FILE" >&2
     exit 1
 fi

@@ -6,6 +6,10 @@ CERTS_DIR="$CONFIG_DIR/certs"
 ALLOWLIST_FILE="$CONFIG_DIR/allowlist.txt"
 SECRETS_FILE="$CONFIG_DIR/secrets.env"
 ADDON_FILE="$CONFIG_DIR/addon.py"
+RESOLV_FILE="$CONFIG_DIR/resolv.conf"
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+SAMPLES_DIR="${CODEWHALE_SAMPLES_DIR:-$(dirname "$SCRIPT_DIR")/samples}/proxy"
 
 NET_NAME="codewhale-isolated-net"
 PROXY_CONTAINER="codewhale-egress-proxy"
@@ -13,29 +17,22 @@ MITM_IMAGE="docker.io/mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb
 
 mkdir -p "$CONFIG_DIR" "$CERTS_DIR"
 
-ensure_files() {
-  if [[ ! -f "$ALLOWLIST_FILE" ]]; then
-    cat << 'EOF' > "$ALLOWLIST_FILE"
-# CodeWhale Outbound Domain Allowlist
-# One domain per line. Supports exact domains (api.deepseek.com) and wildcards (*.github.com).
-# Changes take effect immediately on the next request (no proxy restart required).
-
-api.deepseek.com
-
-# Optional package registries & git hosts (GET/HEAD only by default; uncomment if needed):
-# pypi.org
-# files.pythonhosted.org
-# registry.npmjs.org
-# registry.yarnpkg.com
-# crates.io
-# static.crates.io
-# proxy.golang.org
-# sum.golang.org
-# github.com
-# *.githubusercontent.com
-EOF
-    echo "Created default allowlist at $ALLOWLIST_FILE"
+# Copy a sample into the config dir once; existing files are never touched.
+seed_from_sample() {
+  local dest="$1" sample="$SAMPLES_DIR/$2"
+  [[ -f "$dest" ]] && return 0
+  if [[ ! -f "$sample" ]]; then
+    echo "Error: $dest is missing and sample '$sample' was not found." >&2
+    echo "       Copy it by hand, or set CODEWHALE_SAMPLES_DIR to the repo's samples/ directory." >&2
+    exit 1
   fi
+  cp "$sample" "$dest"
+  echo "Created $dest from $2"
+}
+
+ensure_files() {
+  seed_from_sample "$ALLOWLIST_FILE" allowlist.txt.sample
+  seed_from_sample "$RESOLV_FILE" resolv.conf.sample
 
   if [[ ! -f "$SECRETS_FILE" ]]; then
     echo "Secrets file '$SECRETS_FILE' not found."
@@ -166,7 +163,17 @@ start_proxy() {
   # bare `--network default` into pasta/slirp4netns mode, which cannot later be
   # joined to a second network (`podman network connect` rejects it with
   # `"pasta" is not supported: invalid network mode`).
-  podman run -d     --name "$PROXY_CONTAINER"     --restart unless-stopped     --network bridge     --network "${NET_NAME}:alias=egress-proxy"     -v "$CONFIG_DIR:/config:ro,Z"     -v "$CERTS_DIR:/home/mitmproxy/.mitmproxy:Z"     "$MITM_IMAGE"     mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn >/dev/null
+  # The internal network's resolver (aardvark) cannot forward upstream, so the
+  # proxy needs a real one. podman only keeps a single --dns ahead of aardvark,
+  # hence the first nameserver of resolv.conf is all we pass.
+  local dns
+  dns="$(awk '$1 == "nameserver" { print $2; exit }' "$RESOLV_FILE")"
+  if [[ -z "$dns" ]]; then
+    echo "Error: no 'nameserver' line in $RESOLV_FILE" >&2
+    exit 1
+  fi
+
+  podman run -d     --name "$PROXY_CONTAINER"     --restart unless-stopped     --dns "$dns"     --network bridge     --network "${NET_NAME}:alias=egress-proxy"     -v "$CONFIG_DIR:/config:ro,Z"     -v "$CERTS_DIR:/home/mitmproxy/.mitmproxy:Z"     "$MITM_IMAGE"     mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn >/dev/null
 
   for _ in {1..15}; do
     if [[ -f "$CERTS_DIR/mitmproxy-ca-cert.pem" ]]; then

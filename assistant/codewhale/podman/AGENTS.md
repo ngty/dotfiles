@@ -56,6 +56,11 @@ needs `podman build`, `NET_ADMIN`, or `/dev/net/tun`.
 - **Never add an engine selector.** Podman is the only engine. If a flag would
   only exist to choose between docker and podman, it belongs in `0.8.x`, not
   here.
+- **Proxy DNS is explicit.** The internal network's resolver cannot reach the
+  internet, so `codew-proxy` passes a single `--dns` taken from
+  `~/.config/codewhale-proxy/resolv.conf` (more than one pushes that resolver
+  first and breaks lookups). Config files are seeded from `samples/proxy/`
+  and never overwritten.
 - **Keep the proxy contract.** `bin/codew-proxy` is a fork of v3's; it must keep
   the same container name, network name, and `~/.config/codewhale-proxy` paths,
   or it will fight an already-running v3 proxy instead of reusing it.
