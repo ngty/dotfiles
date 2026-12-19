@@ -5,23 +5,29 @@ This tree runs CodeWhale on **rootless podman**. It is forked from
 proxy that injects the real API key, an unprivileged uid, no capabilities, and
 an immutable root filesystem.
 
-Docker is not used here at all. There is no image build, so nothing in this tree
-needs `podman build`, `NET_ADMIN`, or `/dev/net/tun`.
+Docker is not used here at all. The image is built with `podman build` from the
+shared `common/docker` context (both `docker/docker` and `podman/docker` are
+symlinks to it). The image bundles both entrypoints; the podman launcher sets
+`CODEWHALE_CONTAINER_ENGINE=podman` so the dispatcher runs
+`entrypoint-podman.sh` (routing only, no Docker iptables/UID-remap). Hardening
+is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
+`/dev/net/tun`.
 
 ---
 
 ## 1. Filesystem
 
-- **`/workspace`** is the only writable tree, bind-mounted from the host with
-  `:Z`. Edits persist on the host immediately.
-- **The root filesystem is read-only.** `/tmp` and `/home/codewhale/.cache` are
-  `tmpfs`. Do not try to install system packages or write outside `/workspace`,
-  `/home/codewhale/.codewhale`, `~/.cache`, and `/tmp`.
+- **The root filesystem is read-only.** `/tmp`, `/home/codewhale/.cache` and
+  `/home/codewhale/.local` are writable. `/home/codewhale/.local` is a shared
+  named volume (`codewhale-tools`), so user-space installs persist across
+  sessions and projects. `/tmp` is `tmpfs` and `noexec`. Do not try to install
+  system packages or write anywhere else except `/workspace` and
+  `/home/codewhale/.codewhale`.
 - **`/tmp` is `noexec`.** Compile and run inside `/workspace`, not `/tmp`.
-- **`.git` is read-only** at every depth, including worktree `.git` files.
-  `status`/`log`/`diff`/`show` work; `commit`/`add`/`checkout`/`reset`/`pull`/
-  `push` fail with `Read-only file system`. Leave changes in the working tree
-  and tell the user to commit from the host.
+- **`.git` is read-only** at every depth, including worktree `.git` files. The
+  image has no `git` binary yet, so `git` commands fail with `not found` for now.
+  Leave changes in the working tree and tell the user to commit from the host.
+  The read-only pin holds regardless.
 - **`.env*` is masked** with `/dev/null`. `.env.example`, `.env.sample` and
   `.env.template` stay readable. Never try to read or write a real `.env`; tell
   the user to edit it on the host.
@@ -50,9 +56,18 @@ needs `podman build`, `NET_ADMIN`, or `/dev/net/tun`.
 
 ## Editing this tree
 
-- **Never add a build step.** The pull-only design is the reason this tree
-  exists. A Dockerfile, `podman build`, or a build-network knob would reintroduce
-  the `tun`/rootless-build failure this tree avoids.
+- **Keep the build context shared.** `common/docker` is the single build context
+  for both trees; `docker/docker` and `podman/docker` are symlinks to it. Do not
+  duplicate the Dockerfile/tools/entrypoints into a tree. The image bundles both
+  entrypoints; `bin/codew-safe` sets `CODEWHALE_CONTAINER_ENGINE=podman` so the
+  dispatcher runs `entrypoint-podman.sh` (never the Docker iptables/UID-remap
+  entrypoint); do not enable `NET_ADMIN` or `iptables` hardening in the podman
+  run. Keep the dispatcher's default engine `docker` (the hardened entrypoint).
+- **Keep build and run separate.** `bin/build.sh` owns the image build and
+  preparation (podman build, proxy start/restart, network, shared volumes);
+  `bin/codew-safe` and `bin/codewhale` only launch and must refuse with a
+  `bin/build.sh` hint when the image, proxy, or shared volume is missing — do
+  not let the launcher build, pull, or start them implicitly.
 - **Never add an engine selector.** Podman is the only engine. If a flag would
   only exist to choose between docker and podman, it belongs in `0.8.x`, not
   here.
@@ -64,9 +79,9 @@ needs `podman build`, `NET_ADMIN`, or `/dev/net/tun`.
 - **Keep the proxy contract.** `bin/codew-proxy` is a fork of v3's; it must keep
   the same container name, network name, and `~/.config/codewhale-proxy` paths,
   or it will fight an already-running v3 proxy instead of reusing it.
-- **No secrets in the launcher's env.** The real key lives only in the proxy's
-  `secrets.env` (`0600`). The launcher passes the literal dummy value; do not
-  "helpfully" forward a real key.
+- **No secrets in the launcher's env.** The real keys live only in the proxy's
+  `secrets.env` (`0600`). The launcher passes placeholders only for configured
+  providers; do not "helpfully" forward a real key.
 - **The workspace guard is load-bearing.** It must keep refusing `$HOME` and its
   ancestors — otherwise `~/.ssh` and `~/.config/codewhale-proxy/secrets.env`
   become writable from inside.
@@ -74,10 +89,18 @@ needs `podman build`, `NET_ADMIN`, or `/dev/net/tun`.
   vendored repos.
 - **Shell strictness**: scripts are `#!/usr/bin/env bash` with
   `set -euo pipefail`; `bin/profile.sh` is sourced and must stay a no-op when
-  `CODEWHALE_VERSION` is already set.
+  `CODEWHALE_VERSION` is already set. `common/docker/entrypoint-podman.sh` is
+  POSIX `#!/bin/sh` with `set -eu` (no bashisms).
 - **Verify without a daemon.** `test/launcher-test.sh` and
-  `test/preflight-test.sh` use a stub `podman`. Extend them when you change
-  launcher or gate behaviour; a change with no assertion is unverified.
-- **Documented gap.** The proxy only injects DeepSeek. Do not claim provider
-  switching works until `addon.py` maps the other hosts and the allowlist lists
-  them.
+  `test/preflight-test.sh` use a stub `podman`; `test/addon-test.py` (run by
+  launcher-test when `python3` exists) uses a stub mitmproxy module. Extend them
+  when you change build, launcher, proxy, or gate behaviour; a change with no
+  assertion is unverified.
+- **Providers are proxy-injected.** `secrets.env` is the only place real keys
+  live. `bin/codew-proxy` generates addon routes for DeepSeek, DashScope (OpenAI
+  and Anthropic paths) and Gemini; `bin/codew-safe` forwards placeholders for
+  configured providers plus non-secret base URLs/model pins; `bin/preflight.sh`
+  checks the matching allowlist host. Extend all three together when adding a
+  provider, and run `bin/build.sh` so a running proxy restarts with the new addon.
+- **Upgrades follow `UPDATE.md`.** Version gates, `bin/build.sh`, smoke-test,
+  rollback — the image is rebuilt locally, not pulled as a pre-hardened tag.

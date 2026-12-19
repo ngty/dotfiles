@@ -5,9 +5,10 @@
 #
 #   ./test/launcher-test.sh
 #
-# Covers what would otherwise only fail on a real host: version pinning and
-# registry derivation, the workspace guard, git/.env mounts, pass-through of
-# container arguments, and the absence of any build step.
+# Covers what would otherwise only fail on a real host: build/run separation,
+# the shared common/docker build context, version pinning and registry
+# derivation, the workspace guard, git/.env mounts, and pass-through of
+# container arguments.
 set -uo pipefail
 
 T="$(cd "$(dirname "$0")" && pwd -P)"
@@ -19,7 +20,8 @@ PASS=0
 FAIL=0
 
 rm -rf "$T/.tmp"
-mkdir -p "$BIN" "$HOME_T/.config/codewhale-podman" "$HOME_T/.config/codewhale-proxy/certs"
+mkdir -p "$BIN" "$HOME_T/.config/codewhale-podman" "$HOME_T/.config/codewhale-proxy/certs" \
+         "$HOME_T/.config/codewhale/skills"
 
 # --- fake podman -----------------------------------------------------------
 cat >"$BIN/podman" <<EOF
@@ -27,10 +29,13 @@ cat >"$BIN/podman" <<EOF
 printf 'podman %s\n' "\$*" >>'$LOG'
 case "\$*" in
     info*) exit 0 ;;
-    "inspect -f {{.State.Running}} "*) printf 'true\n' ;;
+    "inspect -f {{.State.Running}} "*) printf '%s\n' "\${FAKE_PROXY_RUNNING:-true}" ;;
     "inspect -f {{.Range"*|inspect*) printf 'codewhale-isolated-net\n' ;;
+    "image inspect "*) exit "\${FAKE_IMAGE_MISSING:-0}" ;;
     "network exists "*) exit 0 ;;
     "network inspect "*) printf 'true\n' ;;
+    "volume exists codewhale-tools"*) exit "\${FAKE_TOOLS_VOLUME_MISSING:-0}" ;;
+    "volume exists codewhale-home-"*) exit "\${FAKE_PROJECT_VOLUME_MISSING:-0}" ;;
     "volume exists "*) exit 0 ;;
     "container exists "*) exit "\${FAKE_CONTAINER_EXISTS:-0}" ;;
     *) exit 0 ;;
@@ -40,6 +45,11 @@ chmod +x "$BIN/podman"
 
 # --- config: profiles + proxy state ----------------------------------------
 printf '%s\n' 'export CODEWHALE_VULN_FLOOR="0.9.0"' >"$HOME_T/.config/codewhale-podman/env"
+printf '%s\n' \
+    'export DASHSCOPE_OPENAI_URL="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"' \
+    'export DASHSCOPE_ANTHROPIC_URL="https://dashscope-intl.aliyuncs.com/apps/anthropic"' \
+    'export GOOGLE_MODEL="gemini-3.1-pro-preview"' \
+    >>"$HOME_T/.config/codewhale-podman/env"
 printf '%s\n' 'export CODEWHALE_VERSION="0.8.66"' >"$HOME_T/.config/codewhale-podman/env-8"
 printf '%s\n' 'export CODEWHALE_VERSION="0.10.4"' >"$HOME_T/.config/codewhale-podman/env-10"
 : >"$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
@@ -48,7 +58,7 @@ printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.en
 chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
 
 project="$T/.tmp/proj"
-mkdir -p "$project/sub/.git" "$project/.env" 2>/dev/null || true
+mkdir -p "$project/sub/.git" "$project/other" "$project/.env" 2>/dev/null || true
 rm -rf "$project/.env"
 mkdir -p "$project/sub/.git"
 printf 'SECRET=1\n' >"$project/.env"
@@ -84,14 +94,22 @@ run() { # run <label> <want-rc> <must-contain|-> <must-not-contain|-> -- cmd...
     fi
 }
 
-run "line 8 pulls hmbown registry" 0 \
-    "ghcr.io/hmbown/codewhale:v0.8.66" "-" -- "$ROOT/bin/codewhale" 8 -- true
+run "line 8 uses the local 8-line image" 0 \
+    "local/codewhale:v0.8.66-hardened" "-" -- "$ROOT/bin/codewhale" 8 -- true
 
-run "line 10 pulls codewhale-hq registry" 0 \
-    "ghcr.io/codewhale-hq/codewhale:v0.10.4" "-" -- "$ROOT/bin/codewhale" 10 -- true
+run "line 10 uses the local 10-line image" 0 \
+    "local/codewhale:v0.10.4-hardened" "-" -- "$ROOT/bin/codewhale" 10 -- true
 
 run "exact version is used verbatim" 0 \
-    "ghcr.io/codewhale-hq/codewhale:v0.10.4" "-" -- env CODEWHALE_VERSION=0.10.4 "$ROOT/bin/codew-safe" true
+    "local/codewhale:v0.10.4-hardened" "-" -- env CODEWHALE_VERSION=0.10.4 "$ROOT/bin/codew-safe" true
+
+run "build resolves the 10-line registry" 0 \
+    "CODEWHALE_REGISTRY=ghcr.io/codewhale-hq/codewhale" "podman pull" -- \
+    "$ROOT/bin/build.sh"
+
+run "build resolves the 8-line registry" 0 \
+    "CODEWHALE_REGISTRY=ghcr.io/hmbown/codewhale" "podman pull" -- \
+    env CODEWHALE_ENV_PROFILE=env-8 "$ROOT/bin/build.sh"
 
 run "hardening flags present" 0 \
     "--userns=keep-id --cap-drop=ALL --security-opt=no-new-privileges --read-only" "-" -- \
@@ -100,7 +118,7 @@ run "hardening flags present" 0 \
 run "isolated network, never host" 0 \
     "--network=codewhale-isolated-net" "--network=host" -- "$ROOT/bin/codewhale" 10 -- true
 
-run "no build step at all" 0 "-" "podman build" -- "$ROOT/bin/codewhale" 10 -- true
+run "launcher does not build an image" 0 "-" "podman build" -- "$ROOT/bin/codewhale" 10 -- true
 
 run "per-project volume" 0 "codewhale-home-" "-" -- "$ROOT/bin/codewhale" 10 -- true
 
@@ -116,8 +134,13 @@ run ".env masked with /dev/null" 0 "/dev/null:/workspace/.env:ro" "-" -- \
 run ".env.example left readable" 0 "-" "/dev/null:/workspace/.env.example" -- \
     "$ROOT/bin/codewhale" 10 -- true
 
-run "leading -- is stripped" 0 "ghcr.io/codewhale-hq/codewhale:v0.10.4 bash" "-" -- \
+run "leading -- is stripped and shell becomes the entrypoint" 0 \
+    "--entrypoint bash local/codewhale:v0.10.4-hardened" "-" -- \
     "$ROOT/bin/codewhale" 10 -- bash
+
+run "non-shell arguments still reach codewhale" 0 \
+    "local/codewhale:v0.10.4-hardened --version" "--entrypoint" -- \
+    "$ROOT/bin/codewhale" 10 -- --version
 
 run "refuses \$HOME as workspace" 1 "refusing to use" "-" -- \
     bash -c 'cd "$HOME" && exec "'"$ROOT"'/bin/codewhale" 10 -- true'
@@ -153,6 +176,130 @@ run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/e
 printf '# note\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n' >"$HOME_T/.config/codewhale-proxy/resolv.conf"
 run "proxy keeps an edited resolv.conf, first nameserver only" 0 "--dns 9.9.9.9 " "--dns 8.8.8.8" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
+
+run "sandbox pinned to workspace-write and strict execpolicy" 0 \
+    "-e DEEPSEEK_SANDBOX_MODE=workspace-write -e CODEWHALE_EXECPOLICY=strict" "-" -- \
+    "$ROOT/bin/codewhale" 10 -- true
+
+run "shared user-space toolchain volume on ~/.local" 0 \
+    "-v codewhale-tools:/home/codewhale/.local " "-" -- \
+    "$ROOT/bin/codewhale" 10 -- true
+
+run "shared skills mounted read-only" 0 \
+    "$HOME_T/.config/codewhale/skills:/home/codewhale/.agents/skills:ro,Z" "-" -- \
+    "$ROOT/bin/codewhale" 10 -- true
+
+# --- build / run separation -------------------------------------------------
+run "build builds the local image from common/docker" 0 \
+    "podman build" "podman pull" -- "$ROOT/bin/build.sh"
+
+run "build passes the pinned version" 0 \
+    "CODEWHALE_VERSION=0.10.4" "-" -- "$ROOT/bin/build.sh"
+
+run "build bundles both entrypoints without a build-time selection" 0 \
+    "-" "CODEWHALE_ENTRYPOINT" -- "$ROOT/bin/build.sh"
+
+run "launcher selects the podman entrypoint at run time" 0 \
+    "-e CODEWHALE_CONTAINER_ENGINE=podman" "-" -- \
+    "$ROOT/bin/codewhale" 10 -- true
+
+run "build tags the local hardened image" 0 \
+    "-t local/codewhale:v0.10.4-hardened" "-" -- "$ROOT/bin/build.sh"
+
+run "build uses the shared resolved build context" 0 \
+    "$(cd "$ROOT/../common/docker" && pwd -P)" "-" -- "$ROOT/bin/build.sh"
+
+run "build --pull is passed through to podman build" 0 \
+    "--pull" "-" -- "$ROOT/bin/build.sh" --pull
+
+run "build starts the proxy and network when absent" 0 \
+    "--network bridge --network codewhale-isolated-net:alias=egress-proxy" "-" -- \
+    env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/build.sh"
+
+run "build restarts a running proxy to load the addon" 0 \
+    "podman rm -f codewhale-egress-proxy" "-" -- "$ROOT/bin/build.sh"
+
+run "build creates the shared tools volume" 0 \
+    "podman volume create codewhale-tools" "-" -- \
+    env FAKE_TOOLS_VOLUME_MISSING=1 "$ROOT/bin/build.sh"
+
+run "build pre-creates a workspace state volume" 0 \
+    "podman volume create codewhale-home-" "-" -- \
+    env FAKE_PROJECT_VOLUME_MISSING=1 "$ROOT/bin/build.sh" "$project/other"
+
+run "run refuses an unprepared image" 1 "not available locally" "podman run" -- \
+    env FAKE_IMAGE_MISSING=1 "$ROOT/bin/codewhale" 10 -- true
+
+run "run refuses a stopped proxy instead of starting it" 1 "is not running" "podman run" -- \
+    env FAKE_PROXY_RUNNING=false "$ROOT/bin/codewhale" 10 -- true
+
+run "run refuses a missing shared tools volume" 1 "shared volume codewhale-tools is missing" "-" -- \
+    env FAKE_TOOLS_VOLUME_MISSING=1 "$ROOT/bin/codewhale" 10 -- true
+
+run "workspace path before -- mounts that directory" 0 \
+    "$project/other:/workspace:Z" "$project:/workspace" -- \
+    "$ROOT/bin/codewhale" 10 "$project/other" -- true
+
+run "workspace path without -- mounts that directory" 0 \
+    "$project/other:/workspace:Z" "$project:/workspace" -- \
+    "$ROOT/bin/codewhale" 10 "$project/other"
+
+run "refuses / as a workspace path" 1 "refusing to use" "-" -- \
+    "$ROOT/bin/codewhale" 10 / -- true
+
+run "workspace path in a shell launch" 0 \
+    "--entrypoint bash local/codewhale:v0.10.4-hardened" "$project:/workspace" -- \
+    "$ROOT/bin/codewhale" 10 "$project/other" -- bash
+
+run "missing workspace path refuses" 1 "workspace directory not found" "-" -- \
+    "$ROOT/bin/codewhale" 10 "$project/does-not-exist" -- bash
+
+run "configured provider placeholders are forwarded" 0 \
+    "-e DEEPSEEK_API_KEY=codewhale-proxy-managed" "-" -- \
+    "$ROOT/bin/codewhale" 10 -- true
+
+run "DashScope and Gemini placeholders are forwarded" 0 \
+    "-e OPENAI_API_KEY=codewhale-proxy-managed -e ANTHROPIC_API_KEY=codewhale-proxy-managed -e GEMINI_API_KEY=codewhale-proxy-managed" "-" -- \
+    bash -c 'f="$HOME/.config/codewhale-proxy/secrets.env"; cp "$f" "$f.bak"; \
+             printf "DASHSCOPE_API_KEY=test\nGEMINI_API_KEY=test\n" >> "$f"; \
+             "'"$ROOT"'/bin/codewhale" 10 -- true; rc=$?; \
+             mv "$f.bak" "$f"; exit $rc'
+
+run "DashScope base URLs and Gemini model are forwarded" 0 \
+    "-e OPENAI_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1" "-" -- \
+    "$ROOT/bin/codewhale" 10 -- true
+
+run "generated addon maps every provider route" 0 "-" "-" -- \
+    bash -c 'f="$HOME/.config/codewhale-proxy/addon.py"; \
+             grep -q dashscope-intl.aliyuncs.com "$f" && \
+             grep -q generativelanguage.googleapis.com "$f" && \
+             grep -q DASHSCOPE_API_KEY "$f" && \
+             grep -q GEMINI_API_KEY "$f"'
+
+if command -v python3 >/dev/null 2>&1; then
+    run "generated addon injects credentials and enforces policy" 0 "-" "-" -- \
+        python3 "$T/addon-test.py" "$HOME_T/.config/codewhale-proxy/addon.py"
+else
+    echo "skip generated addon behavior test (python3 not installed)"
+fi
+
+# --- entrypoint dispatcher --------------------------------------------------
+DISP="$T/.tmp/dispatch"
+mkdir -p "$DISP"
+cp "$ROOT/../common/docker/entrypoint.sh" "$DISP/entrypoint.sh"
+printf '#!/bin/sh\necho docker "$@"\n' >"$DISP/entrypoint-docker.sh"
+printf '#!/bin/sh\necho podman "$@"\n' >"$DISP/entrypoint-podman.sh"
+chmod +x "$DISP/entrypoint.sh" "$DISP/entrypoint-docker.sh" "$DISP/entrypoint-podman.sh"
+
+run "entrypoint dispatcher defaults to docker" 0 "docker args" "-" -- \
+    sh "$DISP/entrypoint.sh" args
+
+run "entrypoint dispatcher selects podman" 0 "podman args" "docker args" -- \
+    env CODEWHALE_CONTAINER_ENGINE=podman sh "$DISP/entrypoint.sh" args
+
+run "entrypoint dispatcher rejects an unknown engine" 1 \
+    "unknown CODEWHALE_CONTAINER_ENGINE" "-" -- \
+    env CODEWHALE_CONTAINER_ENGINE=bogus sh "$DISP/entrypoint.sh" args
 
 echo
 echo "passed=$PASS failed=$FAIL"

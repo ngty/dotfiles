@@ -17,15 +17,16 @@ DEFAULT_LINE=10
 
 usage() {
     cat <<'EOF'
-usage: codewhale [LINE | VERSION] [container command...]
+usage: codewhale [LINE | VERSION] [WORKSPACE] [--] [container command...]
 
   LINE     8, 9, or 10 — the version line to run (default: 10)
   VERSION  an exact version, e.g. 0.10.4
 
-  codewhale              # 10 line
-  codewhale 8            # 8 line
-  codewhale 0.10.4       # exact version
-  codewhale 9 -- bash    # line selector + container command
+  codewhale                       # 10 line
+  codewhale 8                     # 8 line
+  codewhale 0.10.4                # exact version
+  codewhale 9 -- bash             # line selector + container command
+  codewhale 10 /path -- bash      # selector + workspace + shell
 
 A line's pin comes from ~/.config/codewhale-podman/env-<line>. Deploy the base
 env plus the lines you use:
@@ -33,7 +34,8 @@ env plus the lines you use:
   cp samples/podman/env.sample    ~/.config/codewhale-podman/env
   cp samples/podman/env-10.sample ~/.config/codewhale-podman/env-10
 
-The image is pulled, never built.
+The image is built locally by bin/build.sh from the shared common/docker
+context; this wrapper only launches.
 EOF
     exit "${1:-0}"
 }

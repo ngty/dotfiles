@@ -36,7 +36,7 @@ ensure_files() {
 
   if [[ ! -f "$SECRETS_FILE" ]]; then
     echo "Secrets file '$SECRETS_FILE' not found."
-    read -rsp "Enter your DeepSeek API Key (input hidden): " api_key
+    read -rsp "Enter your DeepSeek API Key (hidden; other providers can be added later): " api_key
     echo ""
     if [[ -z "$api_key" ]]; then
       echo "Error: API key cannot be empty." >&2
@@ -46,6 +46,10 @@ ensure_files() {
 # CodeWhale Proxy Credentials
 # Changes take effect immediately on the next request (no proxy restart needed).
 DEEPSEEK_API_KEY=$api_key
+# Optional additional providers (uncomment and fill to enable /provider switching):
+# DASHSCOPE_API_KEY=
+# GEMINI_API_KEY=
+# GOOGLE_API_KEY=
 EOF
     unset api_key
     chmod 600 "$SECRETS_FILE"
@@ -57,12 +61,26 @@ EOF
   cat << 'EOF' > "$ADDON_FILE"
 import fnmatch
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from mitmproxy import http, ctx
 
 ALLOWLIST_PATH = "/config/allowlist.txt"
 SECRETS_PATH = "/config/secrets.env"
-DEEPSEEK_HOST = "api.deepseek.com"
 ALLOWED_READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+# Provider routes: (host, path_prefix, secret names, header, header scheme).
+# A path prefix of "" matches every path on the host. Secret names are tried
+# in order; the first populated one wins. Real credentials are injected here,
+# so the agent container only ever sees placeholder values.
+PROVIDER_ROUTES = (
+    ("api.deepseek.com", "", ("DEEPSEEK_API_KEY",), "Authorization", "bearer"),
+    ("dashscope-intl.aliyuncs.com", "/compatible-mode/", ("DASHSCOPE_API_KEY",), "Authorization", "bearer"),
+    ("dashscope-intl.aliyuncs.com", "/apps/anthropic", ("DASHSCOPE_API_KEY",), "x-api-key", "raw"),
+    ("dashscope.aliyuncs.com", "/compatible-mode/", ("DASHSCOPE_API_KEY",), "Authorization", "bearer"),
+    ("dashscope.aliyuncs.com", "/apps/anthropic", ("DASHSCOPE_API_KEY",), "x-api-key", "raw"),
+    ("generativelanguage.googleapis.com", "/v1beta/openai", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "Authorization", "bearer"),
+    ("generativelanguage.googleapis.com", "", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "x-goog-api-key", "raw"),
+)
 
 
 def load_allowlist():
@@ -103,6 +121,42 @@ def is_allowed(host: str, patterns: list[str]) -> bool:
     return False
 
 
+def load_first_secret(names) -> str:
+    for name in names:
+        value = load_secret(name)
+        if value:
+            return value
+    return ""
+
+
+def match_provider(host: str, path: str):
+    for route in PROVIDER_ROUTES:
+        route_host, prefix, _names, _header, _scheme = route
+        if host == route_host and (prefix == "" or path.startswith(prefix)):
+            return route
+    return None
+
+
+def inject_credential(flow: http.HTTPFlow, header: str, scheme: str, real_key: str) -> None:
+    if scheme == "bearer":
+        flow.request.headers[header] = f"Bearer {real_key}"
+    else:
+        flow.request.headers[header] = real_key
+
+
+def rewrite_query_key(flow: http.HTTPFlow, real_key: str) -> None:
+    parts = urlsplit(flow.request.url)
+    if not parts.query:
+        return
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    if not any(k == "key" for k, _ in pairs):
+        return
+    rewritten = [(k, real_key if k == "key" else v) for k, v in pairs]
+    flow.request.url = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(rewritten), parts.fragment)
+    )
+
+
 def request(flow: http.HTTPFlow) -> None:
     host = flow.request.pretty_host.lower()
     method = flow.request.method.upper()
@@ -118,11 +172,22 @@ def request(flow: http.HTTPFlow) -> None:
         )
         return
 
-    # 2. LLM API route: allow POST and inject real Bearer token
-    if host == DEEPSEEK_HOST:
-        real_key = load_secret("DEEPSEEK_API_KEY")
-        if real_key:
-            flow.request.headers["Authorization"] = f"Bearer {real_key}"
+    # 2. LLM provider API route: allow POST and inject the real credential.
+    route = match_provider(host, urlsplit(flow.request.url).path)
+    if route is not None:
+        _route_host, _prefix, secret_names, header, scheme = route
+        real_key = load_first_secret(secret_names)
+        if not real_key:
+            ctx.log.warn(f"[BLOCKED-CREDENTIAL] No configured key for {host}")
+            flow.response = http.Response.make(
+                403,
+                f"Blocked by CodeWhale egress proxy: no credential is configured for '{host}'\n".encode(),
+                {"Content-Type": "text/plain"},
+            )
+            return
+        inject_credential(flow, header, scheme, real_key)
+        if host == "generativelanguage.googleapis.com":
+            rewrite_query_key(flow, real_key)
         return
 
     # 3. Non-LLM allowlisted domains: strip any Authorization headers & block write methods (POST/PUT/PATCH/DELETE)

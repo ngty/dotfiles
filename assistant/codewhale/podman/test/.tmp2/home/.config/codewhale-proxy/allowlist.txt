@@ -1,1 +1,1 @@
-example.com
+generativelanguage.googleapis.com

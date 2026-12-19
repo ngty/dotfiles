@@ -5,7 +5,7 @@
 # Usage:
 #   bin/preflight.sh [--full]
 #
-#   --full   additionally pull/start the pinned image and verify that a
+#   --full   additionally run the locally built image and verify that a
 #            container on the isolated network starts, is mounted at /workspace,
 #            and has no direct default route.
 #
@@ -53,10 +53,11 @@ usage: bin/preflight.sh [--full]
 
 Checks: podman reachability and mode, rootless prerequisites (network backend,
 cgroup v2, subordinate IDs), the isolated network, the egress proxy, the CA
-certificate, the allowlist, and the credential file's permissions.
+certificate, the allowlist, configured provider keys, and the credential file's
+permissions.
 
-  --full   also start the pinned image on the network and verify the container
-           comes up, sees /workspace, and has no direct default route.
+  --full   also run the locally built image on the network and verify the
+           container comes up, sees /workspace, and has no direct default route.
 
 Exit status: 0 all passed, 1 something failed, 2 cannot run.
 EOF
@@ -167,12 +168,23 @@ fi
 
 # ── 5. allowlist and credentials ────────────────────────────────────────────
 section "Allowlist and credentials"
+
+# Provider host must be an active allowlist entry (comments/URL scheme ignored).
+allowlist_has() {
+    [ -f "$ALLOWLIST" ] || return 1
+    awk -v host="$1" '
+        { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); sub(/^https?:\/\//, ""); sub(/\/$/, "") }
+        tolower($0) == host { found = 1 }
+        END { exit !found }
+    ' "$ALLOWLIST"
+}
+
+# A populated key line in the proxy secrets; tests only the key's presence.
+secret_has() {
+    [ -f "$SECRETS" ] && grep -qE "^[[:space:]]*${1}[[:space:]]*=[[:space:]]*..*" "$SECRETS"
+}
+
 if [ -s "$ALLOWLIST" ]; then
-    if grep -qw 'api\.deepseek\.com' "$ALLOWLIST"; then
-        pass "allowlist names api.deepseek.com"
-    else
-        fail "allowlist does not contain api.deepseek.com" "the agent has no route to the model API"
-    fi
     COUNT="$(grep -vcE '^[[:space:]]*(#|$)' "$ALLOWLIST" 2>/dev/null || echo 0)"
     note "${COUNT} active allowlist entr(y/ies)"
 else
@@ -185,13 +197,45 @@ if [ -f "$SECRETS" ]; then
         600 | 400) pass "secrets.env is ${PERM}" ;;
         *) fail "secrets.env is ${PERM:-unknown}, expected 600" "run: chmod 600 ${SECRETS}" ;;
     esac
-    if grep -q '^DEEPSEEK_API_KEY=..*' "$SECRETS" 2>/dev/null; then
-        pass "DEEPSEEK_API_KEY is populated in secrets.env"
-    else
-        fail "DEEPSEEK_API_KEY is empty in secrets.env" "fill it in; the proxy injects it at the TLS layer"
-    fi
 else
     fail "secrets.env missing at ${SECRETS}" "cp samples/proxy/secrets.env.sample ${SECRETS} && chmod 600 ${SECRETS}"
+fi
+
+PROVIDERS=0
+
+if secret_has DEEPSEEK_API_KEY; then
+    pass "DEEPSEEK_API_KEY is populated in secrets.env"
+    PROVIDERS=$((PROVIDERS + 1))
+    if allowlist_has api.deepseek.com; then
+        pass "allowlist names api.deepseek.com"
+    else
+        fail "allowlist does not contain api.deepseek.com" "the agent has no route to the DeepSeek API"
+    fi
+fi
+
+if secret_has DASHSCOPE_API_KEY; then
+    pass "DASHSCOPE_API_KEY is populated in secrets.env"
+    PROVIDERS=$((PROVIDERS + 1))
+    if allowlist_has dashscope-intl.aliyuncs.com || allowlist_has dashscope.aliyuncs.com; then
+        pass "allowlist names a DashScope endpoint"
+    else
+        fail "allowlist does not contain dashscope-intl.aliyuncs.com" "the agent has no route to the DashScope API"
+    fi
+fi
+
+if secret_has GEMINI_API_KEY || secret_has GOOGLE_API_KEY; then
+    pass "GEMINI_API_KEY is populated in secrets.env"
+    PROVIDERS=$((PROVIDERS + 1))
+    if allowlist_has generativelanguage.googleapis.com; then
+        pass "allowlist names generativelanguage.googleapis.com"
+    else
+        fail "allowlist does not contain generativelanguage.googleapis.com" "the agent has no route to the Gemini API"
+    fi
+fi
+
+if [ "$PROVIDERS" -eq 0 ] && [ -f "$SECRETS" ]; then
+    fail "no provider API key is populated in secrets.env" \
+        "set at least one of DEEPSEEK_API_KEY, DASHSCOPE_API_KEY, GEMINI_API_KEY"
 fi
 
 # ── 6. version pin ──────────────────────────────────────────────────────────
@@ -203,16 +247,7 @@ VERSION="$(
     ' _ "${SCRIPT_DIR}/profile.sh" 2>/dev/null
 )"
 if [ -n "$VERSION" ]; then
-    VBARE="${VERSION#v}"
-    VMAJOR="${VBARE%%.*}"
-    VREST="${VBARE#*.}"
-    VMINOR="${VREST%%.*}"
-    if [ "$VMAJOR" -gt 0 ] || [ "$VMINOR" -ge 10 ]; then
-        REGISTRY="ghcr.io/codewhale-hq/codewhale"
-    else
-        REGISTRY="ghcr.io/hmbown/codewhale"
-    fi
-    IMAGE="${CODEWHALE_REGISTRY:-$REGISTRY}:v${VERSION}"
+    IMAGE="local/codewhale:v${VERSION}-hardened"
     pass "active version ${VERSION}"
     note "image ${IMAGE}"
 else
@@ -232,11 +267,7 @@ elif [ "$FAIL" -gt 0 ]; then
 else
     LIVE_RAN=1
     if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
-        note "pulling ${IMAGE}"
-        podman pull "$IMAGE" >/dev/null 2>&1 || true
-    fi
-    if ! podman image inspect "$IMAGE" >/dev/null 2>&1; then
-        fail "image ${IMAGE} is not available" "check the registry tag / network access on the host"
+        fail "image ${IMAGE} is not available" "build it with: bin/build.sh"
     else
         OUT="$(podman run --rm --userns=keep-id --cap-drop=ALL \
             --security-opt=no-new-privileges --read-only \

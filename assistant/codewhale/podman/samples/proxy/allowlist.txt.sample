@@ -3,11 +3,15 @@
 # Changes take effect immediately on the next request (no proxy restart required).
 #
 # Security Note:
-# - api.deepseek.com allows POST requests and receives injected Authorization headers.
-# - All other allowlisted domains are restricted to read-only GET/HEAD/OPTIONS requests
-#   with Authorization headers stripped to prevent data exfiltration.
+# - LLM provider hosts listed below (api.deepseek.com, dashscope-intl.aliyuncs.com,
+#   generativelanguage.googleapis.com) allow POST requests and receive the
+#   matching injected credential for their route.
+# - All other allowlisted domains are restricted to read-only GET/HEAD/OPTIONS
+#   requests with Authorization headers stripped to prevent data exfiltration.
 
 api.deepseek.com
+dashscope-intl.aliyuncs.com
+generativelanguage.googleapis.com
 
 # Optional package registries & git hosts (uncomment if needed):
 # pypi.org

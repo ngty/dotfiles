@@ -65,6 +65,21 @@ check "an allowlist without the model API is rejected" "does not contain api.dee
 rm -f "$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
 check "a missing CA certificate is rejected" "CA certificate missing"
 
+# Restore a healthy baseline, then exercise provider-specific policy.
+: >"$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
+printf 'DASHSCOPE_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
+check "configured DashScope key requires its host" "does not contain dashscope-intl.aliyuncs.com"
+
+printf 'GEMINI_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
+printf 'generativelanguage.googleapis.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
+check "configured Gemini key accepts its host" "allowlist names generativelanguage.googleapis.com"
+
+printf '# no provider keys\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
+check "no configured provider key is rejected" "no provider API key is populated"
+
 echo
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = 0 ]
