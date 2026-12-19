@@ -5,7 +5,7 @@
 # Runs every *.sh script in tools.d/ in sorted order. Each script is a
 # standalone, self-contained install snippet (apt, pip, npm, etc.).
 #
-# Build-time:  sourced by docker/Dockerfile (RUN bash /tmp/tools.sh)
+# Build-time:  sourced by common/docker/Dockerfile (docker/docker and podman/docker are symlinks)
 # Session-end: consolidate-tools.sh copies new tool scripts into tools.d/
 #              so they're picked up on the next build.
 # ==============================================================================

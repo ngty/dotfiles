@@ -7,9 +7,10 @@ This is a hardened Docker workspace for running AI coding agents inside a securi
 - **Base image**: `ghcr.io/<registry>/codewhale:v${CODEWHALE_VERSION}`. The registry is derived by `bin/build.sh` from the version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later (each org 404s for the other's line). It is never hardcoded.
 - **Version pin**: one declarative file per line — `~/.config/codewhale/env-<line>` (`env-8`, `env-9`, `env-10`), copied from `env-<line>.sample`. `bin/profile.sh` is the only thing that loads them.
 - **Local tag**: `local/codewhale:v${CODEWHALE_VERSION}-hardened`
-- **Entrypoint**: `docker/entrypoint.sh` — runs before any user command, applies hardening
+- **Entrypoint**: `docker/entrypoint.sh` (dispatcher) → `entrypoint-docker.sh` — runs before any user command, applies hardening; selected via `CODEWHALE_CONTAINER_ENGINE` (default `docker`)
 - **Default command**: execs the first runtime found — `codewhale-tui` on 0.8.x/0.9.x, `codewhale`/`codew` on 0.10.x+. A 0.10.x image ships **no** `codewhale-tui`.
 - **Agent user**: `codewhale` (inside the container)
+- **Build context**: `docker/docker` is a symlink to the shared `../common/docker` tree. Both the docker and podman trees use `common/docker` and build the same image with both entrypoints bundled; `docker/bin/run.sh` sets `CODEWHALE_CONTAINER_ENGINE=docker`, and the podman launcher sets `CODEWHALE_CONTAINER_ENGINE=podman`.
 
 ## Key Files
 
@@ -22,9 +23,11 @@ This is a hardened Docker workspace for running AI coding agents inside a securi
 | `bin/rootless/` | Per-distro rootless Docker setup snippets (`arch.sh`, `ubuntu-wsl.sh`), check-first with `--apply` |
 | `bin/consolidate-tools.sh` | Copies session tool scripts into `docker/tools.d/` after container exits |
 | `scripts/codewhale` | Wrapper: picks a version line (`8`/`9`/`10`, default `10`) or an exact version, builds on demand, then execs `bin/run.sh` |
-| `docker/Dockerfile` | Image definition — installs `gosu`, `iptables`, `passwd`, `curl`; copies entrypoint. Takes `CODEWHALE_VERSION` and `CODEWHALE_REGISTRY` as required build args (no defaults, on purpose) |
+| `docker/Dockerfile` | (Shared at `common/docker/Dockerfile`; `docker/docker` is a symlink.) Image definition — installs `gosu`, `iptables`, `passwd`, `curl`; copies the entrypoints and dispatcher. Takes `CODEWHALE_VERSION` and `CODEWHALE_REGISTRY` as required build args (no defaults, on purpose) |
 | `docker/tools.sh` | Tool dependency dispatcher — runs all scripts in `docker/tools.d/` |
-| `docker/entrypoint.sh` | Runtime hardening — iptables blocks (IPv4 + IPv6, fail-closed), UID remap, permission fixes, capability drop, command routing |
+| `docker/entrypoint.sh` | Entrypoint dispatcher — reads `CODEWHALE_CONTAINER_ENGINE` (default `docker`) and execs `entrypoint-<engine>.sh` |
+| `docker/entrypoint-docker.sh` | Runtime hardening — iptables blocks (IPv4 + IPv6, fail-closed), UID remap, permission fixes, capability drop, command routing |
+| `docker/entrypoint-podman.sh` | Podman routing-only entrypoint — no iptables/UID remap/capability drop (podman hardens at run time) |
 | `env.sample` | Base environment template — credentials, optional registry mirror, `CODEWHALE_VULN_FLOOR`, and the default line name. Data only; it loads nothing |
 | `env-<line>.sample` | Per-line pin (`CODEWHALE_VERSION`), optional per-line registry. This is the **only** place a version is recorded |
 | `UPDATE.md` | Upgrade playbook — version gates, rebuild/smoke-test, rollback; follow before bumping a version |
@@ -74,7 +77,7 @@ docker build --build-arg CODEWHALE_VERSION="$CODEWHALE_VERSION" \
 
 # Provider choice is in-session, not at launch: /provider deepseek|openai|anthropic|google
 
-# Readiness gate — run after touching entrypoint.sh / run.sh, and before a bump
+# Readiness gate — run after touching entrypoint-docker.sh / run.sh, and before a bump
 ./bin/preflight.sh
 ./bin/preflight.sh --full
 ```
@@ -94,22 +97,23 @@ docker build --build-arg CODEWHALE_VERSION="$CODEWHALE_VERSION" \
 
 When editing files in this project, observe the following rules:
 
-- **Do not remove or weaken** the iptables rules in `docker/entrypoint.sh` without explicit user approval, and **do not remove the verification loop** that follows them. The four original IPv4 `-A` lines are byte-stable; additions (IPv6) are welcome.
+- **Do not remove or weaken** the iptables rules in `docker/entrypoint-docker.sh` without explicit user approval, and **do not remove the verification loop** that follows them. The four original IPv4 `-A` lines are byte-stable; additions (IPv6) are welcome.
 - **Do not remove the `CAP_NET_ADMIN` bounding-set drop** in the entrypoint. It is the reason the firewall holds against root inside the container.
 - **Keep the read-only `.git` overlay** in `bin/run.sh`. Every `.git` found under the workspace (root, nested/vendored repos, worktree `.git` files) is bind-mounted read-only over itself; it is the only mechanism preventing history mutation (commit/reset/gc/reflog) from inside the container, and a policy or prompt cannot substitute for a read-only mount. `bin/preflight.sh` only pins the root `.git` on purpose — it is a smoke test of the mechanism, not a reimplementation of the discovery loop.
-- **Do not modify** the UID remapping logic in `entrypoint.sh` — it exists to prevent permission drift on host files. The root-owned-workspace guard in front of it is part of that logic.
+- **Do not modify** the UID remapping logic in `entrypoint-docker.sh` — it exists to prevent permission drift on host files. The root-owned-workspace guard in front of it is part of that logic.
 - **Approval relaxation is per-line.** `CODEWHALE_APPROVAL_POLICY` is forwarded by `bin/run.sh` only when the active profile sets it — never hardcode it in the script, and do not set it in `env-8`. Keeping it in `env-10` scopes the relaxed posture to the line that needs it. Note that `permission_posture` in `~/.codewhale/settings.toml` is *shared* state which 0.10.x writes when you use `/config` or `Shift+Tab`, and a saved value there can override the env var; 0.8.66 has no such key (verified with `strings`), so setting it does not leak into the 8 line.
 - **Do not change** the `CODEWHALE_EXECPOLICY` environment variable in `bin/run.sh` without explicit approval. It is inert (see above), so changing it cannot tighten anything; it is kept as a visible statement of intent.
 - **Version pins live only in `env-<line>` profiles.** Never hardcode a version in scripts, the Dockerfile, or docs that read as configuration. `scripts/codewhale` holds no version numbers for exactly this reason.
 - **Do not hardcode the registry.** `bin/build.sh` derives it from the version; a hardcoded org breaks the other line.
-- **Shell strictness**: bash scripts use `set -euo pipefail`; `docker/entrypoint.sh` is POSIX `#!/bin/sh` with `set -eu` (no bashisms — no `[[`, `==`, arrays, or `source`). `bin/build.sh` is POSIX sh *without* `set -e` on purpose: a failing `docker rmi` must not abort a rebuild.
+- **Shell strictness**: bash scripts use `set -euo pipefail`; the entrypoints (`entrypoint.sh`, `entrypoint-docker.sh`, `entrypoint-podman.sh`) are POSIX `#!/bin/sh` with `set -eu` (no bashisms — no `[[`, `==`, arrays, or `source`). `bin/build.sh` is POSIX sh *without* `set -e` on purpose: a failing `docker rmi` must not abort a rebuild.
 - **State and output stay out of git**: `.codewhale/`, `.deepseek/`, `sessions/` (agent state) and `out/` (generated logs) are git-ignored. Do not commit them.
 
 ## File-Specific Guidelines
 
 - **`docker/Dockerfile`**: Tool installation is delegated to `tools.sh` (dispatches to `tools.d/*.sh`, copied as one layer, then removed). To add packages, add a standalone script to `docker/tools.d/` — reviewable before rebuild. Both ARGs stay defaultless so a bare `docker build` fails loudly instead of pulling the wrong line; the `InvalidDefaultArgInFrom` lint is skipped at the top of the file for that reason.
 - **`docker/tools.sh`**: Dispatcher that runs every `*.sh` in `docker/tools.d/` in sorted order. Not mounted into the container — only consumed by the Dockerfile at build time.
-- **`docker/entrypoint.sh`**: POSIX `sh`. Order matters: firewall → verify → UID guard/remap → sudoers → state `chown` → capability drop → exec. The runtime probe (`codewhale-tui` → `codewhale` → `codew`) exists because 0.10.x dropped `codewhale-tui`; keep the fallback order.
+- **`docker/entrypoint.sh`**: POSIX `sh` dispatcher. Defaults to `docker` (the hardened entrypoint) so an unset variable never skips hardening; rejects unknown values. Keep the default as `docker`.
+- **`docker/entrypoint-docker.sh`**: POSIX `sh`. Order matters: firewall → verify → UID guard/remap → sudoers → state `chown` → capability drop → exec. The runtime probe (`codewhale-tui` → `codewhale` → `codew`) exists because 0.10.x dropped `codewhale-tui`; keep the fallback order. `docker/bin/run.sh` explicitly sets `CODEWHALE_CONTAINER_ENGINE=docker`.
 - **`bin/profile.sh`**: sourced, never executed. Must stay a no-op when `CODEWHALE_VERSION` is already set, or `CODEWHALE_VERSION=x.y.z ./bin/build.sh` breaks.
 - **`bin/preflight.sh`**: probes must bypass the image entrypoint (`--user 0 --entrypoint /bin/sh`) — going through it would test the *agent's* dropped capability instead of the daemon's. Only the `--full` contract check runs the real entrypoint. Never report a PASS from output that isn't a number (a uid check once passed on an error message).
 - **`bin/rootless/`**: check-first by design — print the commands, exit non-zero, `--apply` to execute. Arch uses AUR `docker-rootless-extras` + systemd user units (no setuptool); Ubuntu/WSL uses `docker-ce-rootless-extras` + `dockerd-rootless-setuptool.sh` and needs systemd enabled in `/etc/wsl.conf`.

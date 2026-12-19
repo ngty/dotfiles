@@ -237,6 +237,7 @@ docker run --rm -it \
   "${MODEL_ENV[@]}" \
   -e DEEPSEEK_SANDBOX_MODE="workspace-write" \
   -e CODEWHALE_EXECPOLICY="strict" \
+  -e CODEWHALE_CONTAINER_ENGINE="docker" \
   "${APPROVAL_ENV[@]}" \
   --dns 1.1.1.1 \
   --dns 8.8.8.8 \

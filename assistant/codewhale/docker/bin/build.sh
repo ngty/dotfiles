@@ -56,8 +56,10 @@ IMAGE="local/codewhale:v${VERSION}-hardened"
 if [ "${1:-}" = "-f" ]; then
     docker volume rm -f codewhale-home
 fi
+# Build context: docker/docker is a symlink to the shared common/docker tree.
+BUILD_CONTEXT="$(cd "${SCRIPT_DIR}/../docker" && pwd -P)"
 docker rmi "$IMAGE"
 docker build \
     --build-arg CODEWHALE_VERSION="$VERSION" \
     --build-arg CODEWHALE_REGISTRY="$CODEWHALE_REGISTRY" \
-    -t "$IMAGE" "${SCRIPT_DIR}/../docker"
+    -t "$IMAGE" "$BUILD_CONTEXT"

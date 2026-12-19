@@ -158,7 +158,7 @@ Verified 2026-12-11 against `v0.10.4`. Classified by what actually needs work.
   `/usr/local/bin/codew` only — **there is no `codewhale-tui` in the 0.10.x
   image** (the `codewhale-tui-<platform>` names are release *assets*, not image
   contents). 0.8.x / 0.9.x split the runtime into a dispatcher plus
-  `codewhale-tui`. `docker/entrypoint.sh` therefore probes
+  `codewhale-tui`. `docker/entrypoint-docker.sh` therefore probes
   `codewhale-tui`, then `codewhale`, then `codew`, and execs the first that
   exists, so one entrypoint serves both lines. If none is found it fails loudly
   instead of exec'ing a name that isn't there.
@@ -316,7 +316,7 @@ Planned shape:
 - `bin/run.sh` ensures the network and proxy, then passes
   `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` and the proxy IP to the app
   container.
-- `docker/entrypoint.sh` adds, in the same fail-closed style as the existing
+- `docker/entrypoint-docker.sh` adds, in the same fail-closed style as the existing
   blocks: `ACCEPT` loopback, `ACCEPT` proxy IP:3128, `ACCEPT` DNS to the pinned
   resolvers, then `DROP` the rest — each verified with `iptables -C`, and gated
   on an env var so unproxied runs keep working.

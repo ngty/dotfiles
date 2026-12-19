@@ -125,9 +125,12 @@ bin/
 └── consolidate-tools.sh  → Copies session tools into docker/tools.d/
 scripts/
 └── codewhale             → Wrapper: run a version line (8/9/10, default 10)
-docker/
+docker/                       (symlink → ../common/docker)
+common/docker/                (shared build context for docker and podman)
 ├── Dockerfile            → Image definition (extends upstream, adds hardening)
-└── entrypoint.sh         → Runtime hardening script (iptables, UID remap, permissions)
+├── entrypoint.sh         → Dispatcher: CODEWHALE_CONTAINER_ENGINE (default docker)
+├── entrypoint-docker.sh  → Runtime hardening (iptables, UID remap, permissions)
+└── entrypoint-podman.sh  → Podman routing-only entrypoint (no iptables/UID remap)
 ```
 
 ### Security Hardening
@@ -150,7 +153,7 @@ docker/
 
 - **Different image version**: set `CODEWHALE_VERSION` in `~/.config/codewhale/env`, then rebuild with `./bin/build.sh`
 - **Additional apt packages**: add them to the `RUN apt-get install` line in `docker/Dockerfile`
-- **Network rules**: modify the iptables blocks in `docker/entrypoint.sh`
+- **Network rules**: modify the iptables blocks in `docker/entrypoint-docker.sh`
 - **Entrypoint behavior**: with no command the entrypoint execs the first runtime it finds — `codewhale-tui` (0.8.x/0.9.x) or `codewhale`/`codew` (0.10.x+). Pass `bash` or `sh` as the first argument to override
 - **Provider switching**: use `/provider deepseek`, `/provider openai` (Qwen OpenAI-compatible), `/provider anthropic` (Qwen Anthropic-compatible), or `/provider google` (Gemini) inside a session. Provider credentials are passed through `run.sh` from `~/.config/codewhale/env` — every key present is forwarded, so one launch serves every configured provider. `run.sh` only requires that at least one of `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY` is set; `CODEWHALE_PROVIDER` from the environment is ignored with a warning so a stale shell export cannot pin the session.
 - **Default models**: DeepSeek uses the provider default (`deepseek-flash`, the same base model as `deepseek-v4-flash`); leave it unset. Gemini is pinned with `GOOGLE_MODEL="gemini-3.1-pro-preview"` in `env`, which `run.sh` forwards. `GOOGLE_MODEL` applies only on the `google` route — verified under `provider=deepseek` it is ignored — and wins over `[providers.google].model` in the state volume, so an in-session model change does not outlive the session. Do **not** pin `DEEPSEEK_MODEL` the same way: it is applied as a generic model override and breaks a Google session with `model … is not available from provider 'google'`.
