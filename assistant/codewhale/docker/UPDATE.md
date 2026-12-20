@@ -23,7 +23,7 @@ edit ~/.config/codewhale/env        # CODEWHALE_VERSION="x.y.z"
 
 - **Per-line profiles**: each line's pin lives in
   `~/.config/codewhale/env-<line>` (`env-10`, `env-9`, `env-8`), copied from the
-  matching `env-<line>.sample`. The base `~/.config/codewhale/env` holds
+  matching `samples/docker/env-<line>.sample`. The base `~/.config/codewhale/env` holds
   credentials, the floor and the default line name — it is data only, and it is
   not where the version lives.
 - **Loading**: `bin/profile.sh` sources the selected profile. `bin/run.sh`,
@@ -254,7 +254,7 @@ Verified 2026-12-11 against `v0.10.4`. Classified by what actually needs work.
    None of these depend on the CodeWhale version: they are container-OS level,
    so the same checks pass on the 0.8.x and 0.10.x lines.
 9. **Commit** the change (env is outside the repo; the repo only needs commits
-   if `env.sample`, docs, or scripts change).
+   if `samples/docker/env.sample`, docs, or scripts change).
 
 ## Rollback
 

@@ -1,6 +1,6 @@
 # CodeWhale 0.9 line — declarative pin for this version line.
 #
-# Deploy: cp env-9.sample ~/.config/codewhale/env-9
+# Deploy: cp samples/docker/env-9.sample ~/.config/codewhale/env-9
 # Select: ./scripts/codewhale 9
 #
 # 0.9.13 is the last 0.9.x release. This line is above the vulnerability floor

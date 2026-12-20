@@ -1,6 +1,6 @@
 # CodeWhale 0.8 line — declarative pin, kept for comparison and rollback work.
 #
-# Deploy: cp env-8.sample ~/.config/codewhale/env-8
+# Deploy: cp samples/docker/env-8.sample ~/.config/codewhale/env-8
 # Select: ./scripts/codewhale 8
 #
 # WARNING: this line is BELOW the vulnerability floor. 0.8.67 and older are

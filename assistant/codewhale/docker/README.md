@@ -10,10 +10,10 @@ Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWh
 
   ```sh
   mkdir -p ~/.config/codewhale
-  cp env.sample    ~/.config/codewhale/env
-  cp env-10.sample ~/.config/codewhale/env-10
-  cp env-9.sample  ~/.config/codewhale/env-9
-  cp env-8.sample  ~/.config/codewhale/env-8
+  cp samples/docker/env.sample    ~/.config/codewhale/env
+  cp samples/docker/env-10.sample ~/.config/codewhale/env-10
+  cp samples/docker/env-9.sample  ~/.config/codewhale/env-9
+  cp samples/docker/env-8.sample  ~/.config/codewhale/env-8
   ```
 
   Then fill credentials into `~/.config/codewhale/env`. It sources the active

@@ -5,7 +5,7 @@
 This is a hardened Docker workspace for running AI coding agents inside a security-constrained container. It builds on the CodeWhale base image and adds network isolation, user remapping, and container-level confinement at runtime. Note that the runtime's *own* OS command sandbox is not enforced on Linux without bubblewrap, which this image does not ship — `sandbox_mode` is advisory here, and the real scoping comes from the bind mounts.
 
 - **Base image**: `ghcr.io/<registry>/codewhale:v${CODEWHALE_VERSION}`. The registry is derived by `bin/build.sh` from the version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later (each org 404s for the other's line). It is never hardcoded.
-- **Version pin**: one declarative file per line — `~/.config/codewhale/env-<line>` (`env-8`, `env-9`, `env-10`), copied from `env-<line>.sample`. `bin/profile.sh` is the only thing that loads them.
+- **Version pin**: one declarative file per line — `~/.config/codewhale/env-<line>` (`env-8`, `env-9`, `env-10`), copied from `samples/docker/env-<line>.sample`. `bin/profile.sh` is the only thing that loads them.
 - **Local tag**: `local/codewhale:v${CODEWHALE_VERSION}-hardened`
 - **Entrypoint**: `docker/entrypoint.sh` (dispatcher) → `entrypoint-docker.sh` — runs before any user command, applies hardening; selected via `CODEWHALE_CONTAINER_ENGINE` (default `docker`)
 - **Default command**: execs the first runtime found — `codewhale-tui` on 0.8.x/0.9.x, `codewhale`/`codew` on 0.10.x+. A 0.10.x image ships **no** `codewhale-tui`.
@@ -28,8 +28,8 @@ This is a hardened Docker workspace for running AI coding agents inside a securi
 | `docker/entrypoint.sh` | Entrypoint dispatcher — reads `CODEWHALE_CONTAINER_ENGINE` (default `docker`) and execs `entrypoint-<engine>.sh` |
 | `docker/entrypoint-docker.sh` | Runtime hardening — iptables blocks (IPv4 + IPv6, fail-closed), UID remap, permission fixes, capability drop, command routing |
 | `docker/entrypoint-podman.sh` | Podman routing-only entrypoint — no iptables/UID remap/capability drop (podman hardens at run time) |
-| `env.sample` | Base environment template — credentials, optional registry mirror, `CODEWHALE_VULN_FLOOR`, and the default line name. Data only; it loads nothing |
-| `env-<line>.sample` | Per-line pin (`CODEWHALE_VERSION`), optional per-line registry. This is the **only** place a version is recorded |
+| `samples/docker/env.sample` | Base environment template — credentials, optional registry mirror, `CODEWHALE_VULN_FLOOR`, and the default line name. Data only; it loads nothing |
+| `samples/docker/env-<line>.sample` | Per-line pin (`CODEWHALE_VERSION`), optional per-line registry. This is the **only** place a version is recorded |
 | `UPDATE.md` | Upgrade playbook — version gates, rebuild/smoke-test, rollback; follow before bumping a version |
 | `.gitignore` | Ignores agent state (`.codewhale/`, `.deepseek/`, `sessions/`) and generated output (`out/`) |
 

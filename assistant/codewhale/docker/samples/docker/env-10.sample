@@ -1,6 +1,6 @@
 # CodeWhale 0.10 line — declarative pin for this version line.
 #
-# Deploy: cp env-10.sample ~/.config/codewhale/env-10
+# Deploy: cp samples/docker/env-10.sample ~/.config/codewhale/env-10
 # Select: ./scripts/codewhale 10   (also the default for plain bin/run.sh)
 #
 # 0.10.4 is the newest release that clears the 7-day age gate in UPDATE.md.

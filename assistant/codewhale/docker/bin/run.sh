@@ -46,7 +46,7 @@ if [[ -n "${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}" ]]; then
 fi
 if [[ ${#AVAILABLE[@]} -eq 0 ]]; then
     echo "❌ Error: none of DEEPSEEK_API_KEY, DASHSCOPE_API_KEY, GEMINI_API_KEY is set in ${ENV_FILE}" >&2
-    echo "   set the key for at least one provider; see env.sample" >&2
+    echo "   set the key for at least one provider; see samples/docker/env.sample" >&2
     exit 1
 fi
 echo "ℹ  credentials forwarded for in-session switching: ${AVAILABLE[*]}" >&2
