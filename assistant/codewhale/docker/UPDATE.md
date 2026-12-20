@@ -291,14 +291,18 @@ docker run --rm -v codewhale-home:/to -v "$PWD:/backup" alpine \
 - **Redirects.** The repo moved to `codewhale-hq/CodeWhale`; every `curl`
   against the old path needs `-L` or it returns a 301 stub.
 
-## Status snapshot (reviewed 2026-12-11)
+## Status snapshot (reviewed 2026-12-11; 0.10.5 pin applied 2026-12-20)
 
-- **Pins** live in the `env-<line>` profiles. As shipped: 10 → `0.10.4`,
+- **Pins** live in the `env-<line>` profiles. As shipped: 10 → `0.10.5`,
   9 → `0.9.13`, 8 → `0.8.66`. The live values are whatever your deployed
   profiles hold — nothing else in the repo records them.
-- **Vulnerability floor**: `v0.9.0` (two high advisories cover `<= 0.8.67`)
-- **Latest stable release**: `v0.10.5` (2026-12-09) — fails the 7-day age gate
-- **Latest release clearing both gates**: `v0.10.4` (2026-11-23, ~18 days old)
+- **Vulnerability floor**: `v0.9.0` (two high advisories cover `<= 0.8.67`).
+  Re-checked 2026-12-20: 15 non-withdrawn advisories, highest ranges
+  `<= 0.8.67` / `>= 0.8.41, < 0.8.64`; 0.10.5 is unaffected, so the floor
+  stays `0.9.0`.
+- **Latest stable release**: `v0.10.5` (published 2026-12-09) — ~11 days old
+  on 2026-12-20, clears the 7-day age gate
+- **Latest release clearing both gates**: `v0.10.5`
 
 These are point-in-time facts — re-run the checks before acting on them.
 

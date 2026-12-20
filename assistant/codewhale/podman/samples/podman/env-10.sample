@@ -3,9 +3,8 @@
 # Deploy: cp samples/podman/env-10.sample local/podman/env-10
 # Select: ./scripts/codewhale 10   (also the default for plain bin/codew-safe)
 #
-# 0.10.4 is the newest release that clears the 7-day age gate in UPDATE.md.
-# 0.10.5 exists but is too fresh to adopt by policy.
-export CODEWHALE_VERSION="0.10.4"
+# 0.10.5 (published 2026-12-09) clears the 7-day age gate in UPDATE.md.
+export CODEWHALE_VERSION="0.10.5"
 
 # Approval prompts. 0.10.x defaults to `on-request`, which asks Allow/Deny for
 # every command. Accepted values (from crates/execpolicy approval_mode.rs):
