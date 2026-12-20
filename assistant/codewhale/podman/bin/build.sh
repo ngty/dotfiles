@@ -53,7 +53,7 @@ usage: bin/build.sh [--pull] [WORKSPACE]
 
     CODEWHALE_VERSION=0.10.4 ./bin/build.sh
 
-  Then launch with bin/codewhale or bin/codew-safe.
+  Then launch with scripts/codewhale or bin/codew-safe.
 EOF
     exit "${1:-0}"
 }

@@ -95,10 +95,10 @@ run() { # run <label> <want-rc> <must-contain|-> <must-not-contain|-> -- cmd...
 }
 
 run "line 8 uses the local 8-line image" 0 \
-    "local/codewhale:v0.8.66-hardened" "-" -- "$ROOT/bin/codewhale" 8 -- true
+    "local/codewhale:v0.8.66-hardened" "-" -- "$ROOT/scripts/codewhale" 8 -- true
 
 run "line 10 uses the local 10-line image" 0 \
-    "local/codewhale:v0.10.4-hardened" "-" -- "$ROOT/bin/codewhale" 10 -- true
+    "local/codewhale:v0.10.4-hardened" "-" -- "$ROOT/scripts/codewhale" 10 -- true
 
 run "exact version is used verbatim" 0 \
     "local/codewhale:v0.10.4-hardened" "-" -- env CODEWHALE_VERSION=0.10.4 "$ROOT/bin/codew-safe" true
@@ -113,50 +113,50 @@ run "build resolves the 8-line registry" 0 \
 
 run "hardening flags present" 0 \
     "--userns=keep-id --cap-drop=ALL --security-opt=no-new-privileges --read-only" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "isolated network, never host" 0 \
-    "--network=codewhale-isolated-net" "--network=host" -- "$ROOT/bin/codewhale" 10 -- true
+    "--network=codewhale-isolated-net" "--network=host" -- "$ROOT/scripts/codewhale" 10 -- true
 
-run "launcher does not build an image" 0 "-" "podman build" -- "$ROOT/bin/codewhale" 10 -- true
+run "launcher does not build an image" 0 "-" "podman build" -- "$ROOT/scripts/codewhale" 10 -- true
 
-run "per-project volume" 0 "codewhale-home-" "-" -- "$ROOT/bin/codewhale" 10 -- true
+run "per-project volume" 0 "codewhale-home-" "-" -- "$ROOT/scripts/codewhale" 10 -- true
 
 run "git dir pinned read-only" 0 "sub/.git:/workspace/sub/.git:ro,Z" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "worktree .git file pinned read-only" 0 "wt/.git:/workspace/wt/.git:ro,Z" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run ".env masked with /dev/null" 0 "/dev/null:/workspace/.env:ro" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run ".env.example left readable" 0 "-" "/dev/null:/workspace/.env.example" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "leading -- is stripped and shell becomes the entrypoint" 0 \
     "--entrypoint bash local/codewhale:v0.10.4-hardened" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- bash
+    "$ROOT/scripts/codewhale" 10 -- bash
 
 run "non-shell arguments still reach codewhale" 0 \
     "local/codewhale:v0.10.4-hardened --version" "--entrypoint" -- \
-    "$ROOT/bin/codewhale" 10 -- --version
+    "$ROOT/scripts/codewhale" 10 -- --version
 
 run "refuses \$HOME as workspace" 1 "refusing to use" "-" -- \
-    bash -c 'cd "$HOME" && exec "'"$ROOT"'/bin/codewhale" 10 -- true'
+    bash -c 'cd "$HOME" && exec "'"$ROOT"'/scripts/codewhale" 10 -- true'
 
 run "refuses ancestor of \$HOME" 1 "refusing to use" "-" -- \
-    bash -c 'cd "$(dirname "$HOME")" && exec "'"$ROOT"'/bin/codewhale" 10 -- true'
+    bash -c 'cd "$(dirname "$HOME")" && exec "'"$ROOT"'/scripts/codewhale" 10 -- true'
 
 run "warns below the vulnerability floor" 0 "below CODEWHALE_VULN_FLOOR" "-" -- \
-    "$ROOT/bin/codewhale" 8 -- true
+    "$ROOT/scripts/codewhale" 8 -- true
 
 run "missing profile is an error" 1 "profile not found" "-" -- \
-    bash -c 'CODEWHALE_ENV_PROFILE=env-99 exec "'"$ROOT"'/bin/codewhale" 99 -- true'
+    bash -c 'CODEWHALE_ENV_PROFILE=env-99 exec "'"$ROOT"'/scripts/codewhale" 99 -- true'
 
 run "missing CA cert refuses" 1 "CA certificate missing" "-" -- \
     bash -c 'mv "$HOME/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem" /tmp/ca.$$; \
-             "'"$ROOT"'/bin/codewhale" 10 -- true; rc=$?; \
+             "'"$ROOT"'/scripts/codewhale" 10 -- true; rc=$?; \
              mv /tmp/ca.$$ "$HOME/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"; exit $rc'
 
 run "proxy attaches both networks in one run" 0 \
@@ -179,15 +179,15 @@ run "proxy keeps an edited resolv.conf, first nameserver only" 0 "--dns 9.9.9.9 
 
 run "sandbox pinned to workspace-write and strict execpolicy" 0 \
     "-e DEEPSEEK_SANDBOX_MODE=workspace-write -e CODEWHALE_EXECPOLICY=strict" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "shared user-space toolchain volume on ~/.local" 0 \
     "-v codewhale-tools:/home/codewhale/.local " "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "shared skills mounted read-only" 0 \
     "$HOME_T/.config/codewhale/skills:/home/codewhale/.agents/skills:ro,Z" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 # --- build / run separation -------------------------------------------------
 run "build builds the local image from common/docker" 0 \
@@ -201,7 +201,7 @@ run "build bundles both entrypoints without a build-time selection" 0 \
 
 run "launcher selects the podman entrypoint at run time" 0 \
     "-e CODEWHALE_CONTAINER_ENGINE=podman" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "build tags the local hardened image" 0 \
     "-t local/codewhale:v0.10.4-hardened" "-" -- "$ROOT/bin/build.sh"
@@ -228,46 +228,46 @@ run "build pre-creates a workspace state volume" 0 \
     env FAKE_PROJECT_VOLUME_MISSING=1 "$ROOT/bin/build.sh" "$project/other"
 
 run "run refuses an unprepared image" 1 "not available locally" "podman run" -- \
-    env FAKE_IMAGE_MISSING=1 "$ROOT/bin/codewhale" 10 -- true
+    env FAKE_IMAGE_MISSING=1 "$ROOT/scripts/codewhale" 10 -- true
 
 run "run refuses a stopped proxy instead of starting it" 1 "is not running" "podman run" -- \
-    env FAKE_PROXY_RUNNING=false "$ROOT/bin/codewhale" 10 -- true
+    env FAKE_PROXY_RUNNING=false "$ROOT/scripts/codewhale" 10 -- true
 
 run "run refuses a missing shared tools volume" 1 "shared volume codewhale-tools is missing" "-" -- \
-    env FAKE_TOOLS_VOLUME_MISSING=1 "$ROOT/bin/codewhale" 10 -- true
+    env FAKE_TOOLS_VOLUME_MISSING=1 "$ROOT/scripts/codewhale" 10 -- true
 
 run "workspace path before -- mounts that directory" 0 \
     "$project/other:/workspace:Z" "$project:/workspace" -- \
-    "$ROOT/bin/codewhale" 10 "$project/other" -- true
+    "$ROOT/scripts/codewhale" 10 "$project/other" -- true
 
 run "workspace path without -- mounts that directory" 0 \
     "$project/other:/workspace:Z" "$project:/workspace" -- \
-    "$ROOT/bin/codewhale" 10 "$project/other"
+    "$ROOT/scripts/codewhale" 10 "$project/other"
 
 run "refuses / as a workspace path" 1 "refusing to use" "-" -- \
-    "$ROOT/bin/codewhale" 10 / -- true
+    "$ROOT/scripts/codewhale" 10 / -- true
 
 run "workspace path in a shell launch" 0 \
     "--entrypoint bash local/codewhale:v0.10.4-hardened" "$project:/workspace" -- \
-    "$ROOT/bin/codewhale" 10 "$project/other" -- bash
+    "$ROOT/scripts/codewhale" 10 "$project/other" -- bash
 
 run "missing workspace path refuses" 1 "workspace directory not found" "-" -- \
-    "$ROOT/bin/codewhale" 10 "$project/does-not-exist" -- bash
+    "$ROOT/scripts/codewhale" 10 "$project/does-not-exist" -- bash
 
 run "configured provider placeholders are forwarded" 0 \
     "-e DEEPSEEK_API_KEY=codewhale-proxy-managed" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "DashScope and Gemini placeholders are forwarded" 0 \
     "-e OPENAI_API_KEY=codewhale-proxy-managed -e ANTHROPIC_API_KEY=codewhale-proxy-managed -e GEMINI_API_KEY=codewhale-proxy-managed" "-" -- \
     bash -c 'f="$HOME/.config/codewhale-proxy/secrets.env"; cp "$f" "$f.bak"; \
              printf "DASHSCOPE_API_KEY=test\nGEMINI_API_KEY=test\n" >> "$f"; \
-             "'"$ROOT"'/bin/codewhale" 10 -- true; rc=$?; \
+             "'"$ROOT"'/scripts/codewhale" 10 -- true; rc=$?; \
              mv "$f.bak" "$f"; exit $rc'
 
 run "DashScope base URLs and Gemini model are forwarded" 0 \
     "-e OPENAI_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1" "-" -- \
-    "$ROOT/bin/codewhale" 10 -- true
+    "$ROOT/scripts/codewhale" 10 -- true
 
 run "generated addon maps every provider route" 0 "-" "-" -- \
     bash -c 'f="$HOME/.config/codewhale-proxy/addon.py"; \

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Launch CodeWhale on a specific version line, on podman.
 #
-#   ./bin/codewhale              → the 10 line (default)
-#   ./bin/codewhale 8            → the 0.8 line
-#   ./bin/codewhale 0.10.4       → an exact version
-#   ./bin/codewhale 9 -- bash    → selector + container command
+#   ./scripts/codewhale              → the 10 line (default)
+#   ./scripts/codewhale 8            → the 0.8 line
+#   ./scripts/codewhale 0.10.4       → an exact version
+#   ./scripts/codewhale 9 -- bash    → selector + container command
 #
 # Holds no version numbers: selecting a line sets CODEWHALE_ENV_PROFILE and
 # bin/profile.sh sources that line's pin from ~/.config/codewhale-podman/env-<line>.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
 CW_CONFIG_DIR="${CODEWHALE_PODMAN_CONFIG:-${HOME}/.config/codewhale-podman}"
 DEFAULT_LINE=10
@@ -67,9 +68,9 @@ else
     # the launcher; codew-safe re-resolves from the same profile.
     (
         # shellcheck source=bin/profile.sh
-        . "${SCRIPT_DIR}/profile.sh"
+        . "${PROJECT_ROOT}/bin/profile.sh"
         printf '%s' "${CODEWHALE_VERSION:-}" >/dev/null
     ) || exit $?
 fi
 
-exec "${SCRIPT_DIR}/codew-safe" "$@"
+exec "${PROJECT_ROOT}/bin/codew-safe" "$@"

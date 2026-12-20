@@ -19,7 +19,7 @@ knob here.
 Preparation and launch are separate: `bin/build.sh` builds the local image
 (`local/codewhale:v<VERSION>-hardened`) and prepares the runtime (starts/restarts
 the proxy, creates the isolated network and shared volumes); `bin/codew-safe`
-and `bin/codewhale` only launch and refuse with a `bin/build.sh` hint if the
+and `scripts/codewhale` only launch and refuse with a `bin/build.sh` hint if the
 runtime is not prepared.
 
 ## Why a separate tree
@@ -37,7 +37,7 @@ docker launcher.
 | :--- | :--- |
 | `bin/build.sh` | Build step: builds the local image from `podman/docker` (→ `common/docker`), starts/restarts proxy + network, creates shared volumes |
 | `bin/codew-safe` | Launcher: guard, mounts, limits, `podman run` (requires `bin/build.sh` first) |
-| `bin/codewhale` | Version-line wrapper (`8` / `9` / `10` / exact) |
+| `scripts/codewhale` | Version-line wrapper (`8` / `9` / `10` / exact) |
 | `bin/codew-proxy` | Egress proxy manager (fork of v3: `start`/`stop`/`restart`/`status`/`logs`) |
 | `bin/preflight.sh` | Readiness gate; `--full` boots the pinned local image and checks the network |
 | `bin/profile.sh` | Sourced: resolves `env-<line>` → `CODEWHALE_VERSION` |
@@ -54,7 +54,7 @@ docker launcher.
 
 ```sh
 mkdir -p ~/.local/bin ~/.config/codewhale-podman ~/.config/codewhale-proxy
-cp bin/codew-safe bin/codewhale bin/codew-proxy bin/preflight.sh bin/build.sh ~/.local/bin/
+cp bin/codew-safe bin/profile.sh bin/codew-proxy bin/preflight.sh bin/build.sh scripts/codewhale ~/.local/bin/
 cp samples/podman/env.sample    ~/.config/codewhale-podman/env
 cp samples/podman/env-10.sample ~/.config/codewhale-podman/env-10
 cp samples/podman/env-8.sample  ~/.config/codewhale-podman/env-8

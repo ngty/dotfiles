@@ -16,8 +16,8 @@ Preparation/build is a separate step from launch: the launchers only run.
 edit ~/.config/codewhale-podman/env-10     # CODEWHALE_VERSION="x.y.z"
 # 4. Build the new version (local image + proxy/network), then smoke-test:
 ./bin/build.sh
-./bin/codewhale 10 -- --version
-./bin/codewhale 10 -- doctor
+./scripts/codewhale 10 -- --version
+./scripts/codewhale 10 -- doctor
 # 5. Roll back if anything regresses: restore the old pin, then re-run build.sh
 #    (the old image is still in GHCR; it is rebuilt locally).
 ```
@@ -31,8 +31,8 @@ edit ~/.config/codewhale-podman/env-10     # CODEWHALE_VERSION="x.y.z"
   line name, limits, and optional provider URLs/model pins — not credentials or a
   version pin.
 - **Loading**: `bin/profile.sh` sources the selected profile. `bin/build.sh`,
-  `bin/codew-safe` and `bin/codewhale` call it.
-- **Selection**: `bin/codewhale <line>` exports `CODEWHALE_ENV_PROFILE`; a plain
+  `bin/codew-safe` and `scripts/codewhale` call it.
+- **Selection**: `scripts/codewhale <line>` exports `CODEWHALE_ENV_PROFILE`; a plain
   `bin/codew-safe` uses the line named by the base env (default `env-10`).
 - **Image**: `bin/build.sh` derives the upstream registry from the version and
   builds `local/codewhale:v${VERSION}-hardened` with `podman build` from the
@@ -208,9 +208,9 @@ by what actually needs work.
 6. **Smoke-test** (the image is built locally by `build.sh`):
    ```sh
    ./bin/preflight.sh --full                 # live contract
-   ./bin/codewhale 10 -- --version           # confirm the new version boots
-   ./bin/codewhale 10 -- doctor              # route, credentials, state repairs
-   ./bin/codewhale 10 -- bash                # inspect the hardened container
+   ./scripts/codewhale 10 -- --version           # confirm the new version boots
+   ./scripts/codewhale 10 -- doctor              # route, credentials, state repairs
+   ./scripts/codewhale 10 -- bash                # inspect the hardened container
    ```
 7. **Validate migrated config** — `codewhale doctor` reports where the active
    route comes from (`config.toml`, a profile, `settings.toml`, env, or the

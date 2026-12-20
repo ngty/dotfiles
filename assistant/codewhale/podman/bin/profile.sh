@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Resolve and source the active version-line profile for the podman tree.
 #
-# Sourced by bin/codew-safe and bin/codewhale — never executed.
+# Sourced by bin/codew-safe and scripts/codewhale — never executed.
 #
 # Same contract as 0.8.x/bin/profile.sh, with one difference: the profile
 # directory is the podman tree's own (~/.config/codewhale-podman), so the
