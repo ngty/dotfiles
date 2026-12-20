@@ -1,7 +1,7 @@
 # CodeWhale on rootless Podman
 
 A hardened, per-project CodeWhale workspace for rootless Podman. Forked from
-[`codew-safe-v3`](../codew-safe-v3) — same security architecture — with the
+the earlier prototype — same security architecture — with the
 launcher behaviour this workspace family already relies on (pinned version
 lines, a strict workspace guard, a readiness gate).
 

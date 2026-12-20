@@ -269,7 +269,7 @@ podman run --rm -v "codewhale-home-<hash>:/to" -v "$PWD:/backup:Z" docker.io/lib
 - **Per-project volumes.** Each workspace path gets its own
   `codewhale-home-<hash>`; back up the right one (or all of them).
 - **Shared proxy config.** `~/.config/codewhale/proxy` is shared with
-  `codew-safe-v3`; `codew-proxy start` overwrites `addon.py`, and `bin/build.sh`
+  other podman setups; `codew-proxy start` overwrites `addon.py`, and `bin/build.sh`
   restarts a running proxy to load the new routes. The container/network names
   must stay the same or the trees will fight.
 - **Real keys live only in the proxy's `secrets.env` (`0600`).** The agent gets

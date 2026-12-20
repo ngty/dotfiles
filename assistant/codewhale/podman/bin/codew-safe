@@ -5,7 +5,7 @@
 #   ./bin/codew-safe -- bash         # shell instead of the TUI
 #   ./bin/codew-safe -- --version    # arguments go to the container command
 #
-# Forked from codew-safe-v3. The v3 architecture is kept intact: a locally
+# Forked from the earlier podman prototype. The architecture is kept intact: a locally
 # built hardened image (from common/docker), an internal network, and an egress
 # proxy that injects the real API key. Building the image and preparing the
 # proxy/network/volumes lives in bin/build.sh. This launcher only launches; if
