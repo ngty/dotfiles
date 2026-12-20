@@ -276,6 +276,11 @@ run "generated addon maps every provider route" 0 "-" "-" -- \
              grep -q DASHSCOPE_API_KEY "$f" && \
              grep -q GEMINI_API_KEY "$f"'
 
+run "optional quadlet units ship under samples/quadlet" 0 "-" "-" -- \
+    bash -c 'test -f "'"$ROOT"'/samples/quadlet/codewhale-proxy.container" && \
+             test -f "'"$ROOT"'/samples/quadlet/codewhale-isolated-net.network" && \
+             test ! -d "'"$ROOT"'/quadlet"'
+
 if command -v python3 >/dev/null 2>&1; then
     run "generated addon injects credentials and enforces policy" 0 "-" "-" -- \
         python3 "$T/addon-test.py" "$HOME_T/.config/codewhale-proxy/addon.py"

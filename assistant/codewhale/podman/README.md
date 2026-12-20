@@ -46,7 +46,7 @@ docker launcher.
 | `samples/proxy/allowlist.txt.sample` | Egress allowlist template (provider hosts included) |
 | `samples/proxy/resolv.conf.sample` | Proxy upstream DNS template |
 | `samples/proxy/secrets.env.sample` | Proxy credential template (real file lives in `~/.config/codewhale-proxy`) |
-| `quadlet/` | Optional systemd units for the proxy and the isolated network |
+| `samples/quadlet/` | Optional systemd units for the proxy and the isolated network (copy verbatim; not loaded from `samples/`) |
 | `UPDATE.md` | Upgrade playbook — version gates, build/smoke-test, rollback |
 | `test/` | Stub-podman suites and addon behavior test; no daemon required |
 
@@ -69,8 +69,16 @@ chmod +x ~/.local/bin/codew-safe ~/.local/bin/codewhale ~/.local/bin/codew-proxy
 `~/.config/codewhale-proxy` from the `*.sample` files (it looks in `samples/`
 next to `bin/`, or in `$CODEWHALE_SAMPLES_DIR`) and never overwrites existing ones.
 `resolv.conf` sets the proxy's upstream DNS (first `nameserver` only); run
-`codew-proxy restart` after editing it. The quadlet unit hard-codes the same
-resolver (`DNS=` in `quadlet/codewhale-proxy.container`); keep the two in sync.
+`codew-proxy restart` after editing it. The optional quadlet unit hard-codes the
+same resolver (`DNS=` in `samples/quadlet/codewhale-proxy.container`); keep the
+two in sync.
+
+The quadlet units in `samples/quadlet/` are only needed if you want systemd to
+own the proxy instead of `codew-proxy`. To use them, copy the files verbatim
+(keep their unit suffixes — systemd ignores anything else) into
+`~/.config/containers/systemd/` and run `systemctl --user daemon-reload`. They are
+an alternative to `bin/codew-proxy` / `bin/build.sh`, not an addition: don't run
+both, because `codew-proxy restart`/`stop` would fight the unit's `Restart=always`.
 
 > If v3 is already running, **skip the network/proxy steps**: this tree reuses
 > the same container names, network name and `~/.config/codewhale-proxy`, so an
@@ -81,7 +89,7 @@ Fill in `~/.config/codewhale-proxy/secrets.env` with at least one provider key
 then:
 
 ```sh
-./bin/build.sh             # build local image + prepare proxy/network/volumes (or use quadlet/)
+./bin/build.sh             # build local image + prepare proxy/network/volumes (or install samples/quadlet/)
 preflight.sh               # expect "preflight: ready" (live contract untested)
 preflight.sh --full        # actually runs the live contract
 ```

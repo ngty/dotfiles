@@ -13,6 +13,9 @@ api.deepseek.com
 dashscope-intl.aliyuncs.com
 generativelanguage.googleapis.com
 
+# CodeWhale model catalog (read-only GET; no credential injected).
+models.dev
+
 # Optional package registries & git hosts (uncomment if needed):
 # pypi.org
 # files.pythonhosted.org
