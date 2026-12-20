@@ -65,9 +65,11 @@ is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
   run. Keep the dispatcher's default engine `docker` (the hardened entrypoint).
 - **Keep build and run separate.** `bin/build.sh` owns the image build and
   preparation (podman build, proxy start/restart, network, shared volumes);
-  `bin/codew-safe` and `scripts/codewhale` only launch and must refuse with a
-  `bin/build.sh` hint when the image, proxy, or shared volume is missing — do
-  not let the launcher build, pull, or start them implicitly.
+  `scripts/codewhale` may only *ensure* the shared egress proxy is running and
+  current (`codew-proxy ensure`, idempotent, no secrets prompt) before handing
+  off to `bin/codew-safe`, which refuses with a `bin/build.sh` hint when the
+  image, proxy, or shared volume is missing — do not let the launcher build or
+  pull the image or create volumes implicitly.
 - **Never add an engine selector.** Podman is the only engine. If a flag would
   only exist to choose between docker and podman, it belongs in `0.8.x`, not
   here.

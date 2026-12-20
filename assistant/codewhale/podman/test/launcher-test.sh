@@ -16,6 +16,7 @@ ROOT="$(dirname "$T")"
 BIN="$T/.tmp/bin"
 HOME_T="$T/.tmp/home"
 LOG="$T/.tmp/calls.log"
+STATE="$T/.tmp/proxy.state"
 PASS=0
 FAIL=0
 
@@ -29,7 +30,9 @@ cat >"$BIN/podman" <<EOF
 printf 'podman %s\n' "\$*" >>'$LOG'
 case "\$*" in
     info*) exit 0 ;;
-    "inspect -f {{.State.Running}} "*) printf '%s\n' "\${FAKE_PROXY_RUNNING:-true}" ;;
+    "inspect -f {{.State.Running}} "*)
+        if [ -f '$STATE' ]; then printf 'true\n'; else printf '%s\n' "\${FAKE_PROXY_RUNNING:-true}"; fi ;;
+    "run "*) case "\$*" in *codewhale-egress-proxy*) : >'$STATE' ;; esac; exit 0 ;;
     "inspect -f {{.Range"*|inspect*) printf 'codewhale-isolated-net\n' ;;
     "image inspect "*) exit "\${FAKE_IMAGE_MISSING:-0}" ;;
     "network exists "*) exit 0 ;;
@@ -173,6 +176,20 @@ run "proxy seeds allowlist and resolv.conf from samples" 0 "Created" "-" -- \
 run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/etc/resolv.conf" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 
+# Seed the addon marker so the next `ensure` sees a running, current proxy.
+HOME="$HOME_T" PATH="$BIN:$PATH" "$ROOT/bin/codew-proxy" ensure >/dev/null 2>&1 || true
+
+run "ensure is a no-op when the proxy is running and current" 0 "-" "podman run" -- \
+    env FAKE_PROXY_RUNNING=true "$ROOT/bin/codew-proxy" ensure
+
+run "ensure does not remove a current running proxy" 0 "-" "podman rm -f" -- \
+    env FAKE_PROXY_RUNNING=true "$ROOT/bin/codew-proxy" ensure
+
+run "ensure restarts a running proxy when the addon drifted" 0 \
+    "podman rm -f codewhale-egress-proxy" "-" -- \
+    bash -c 'echo stale > "$HOME/.config/codewhale-proxy/.addon.sha256"; \
+             exec "'"$ROOT"'/bin/codew-proxy" ensure'
+
 printf '# note\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n' >"$HOME_T/.config/codewhale-proxy/resolv.conf"
 run "proxy keeps an edited resolv.conf, first nameserver only" 0 "--dns 9.9.9.9 " "--dns 8.8.8.8" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
@@ -230,8 +247,9 @@ run "build pre-creates a workspace state volume" 0 \
 run "run refuses an unprepared image" 1 "not available locally" "podman run" -- \
     env FAKE_IMAGE_MISSING=1 "$ROOT/scripts/codewhale" 10 -- true
 
-run "run refuses a stopped proxy instead of starting it" 1 "is not running" "podman run" -- \
-    env FAKE_PROXY_RUNNING=false "$ROOT/scripts/codewhale" 10 -- true
+run "launcher starts a stopped proxy instead of refusing" 0 \
+    "--network bridge --network codewhale-isolated-net:alias=egress-proxy" "is not running" -- \
+    bash -c 'rm -f "'"$STATE"'"; FAKE_PROXY_RUNNING=false exec "'"$ROOT"'/scripts/codewhale" 10 -- true'
 
 run "run refuses a missing shared tools volume" 1 "shared volume codewhale-tools is missing" "-" -- \
     env FAKE_TOOLS_VOLUME_MISSING=1 "$ROOT/scripts/codewhale" 10 -- true

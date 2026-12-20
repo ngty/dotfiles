@@ -19,8 +19,10 @@ knob here.
 Preparation and launch are separate: `bin/build.sh` builds the local image
 (`local/codewhale:v<VERSION>-hardened`) and prepares the runtime (starts/restarts
 the proxy, creates the isolated network and shared volumes); `bin/codew-safe`
-and `scripts/codewhale` only launch and refuse with a `bin/build.sh` hint if the
-runtime is not prepared.
+only launches and refuses with a `bin/build.sh` hint if the image or shared
+volume is missing. `scripts/codewhale` first runs `codew-proxy ensure`, which is
+idempotent: it starts a stopped proxy and restarts a running one only when the
+generated addon changed, so the proxy is always up to date when you launch.
 
 ## Why a separate tree
 
@@ -38,7 +40,7 @@ docker launcher.
 | `bin/build.sh` | Build step: builds the local image from `podman/docker` (→ `common/docker`), starts/restarts proxy + network, creates shared volumes |
 | `bin/codew-safe` | Launcher: guard, mounts, limits, `podman run` (requires `bin/build.sh` first) |
 | `scripts/codewhale` | Version-line wrapper (`8` / `9` / `10` / exact) |
-| `bin/codew-proxy` | Egress proxy manager (fork of v3: `start`/`stop`/`restart`/`status`/`logs`) |
+| `bin/codew-proxy` | Egress proxy manager (fork of v3: `start`/`stop`/`restart`/`ensure`/`status`/`logs`) |
 | `bin/preflight.sh` | Readiness gate; `--full` boots the pinned local image and checks the network |
 | `bin/profile.sh` | Sourced: resolves `env-<line>` → `CODEWHALE_VERSION` |
 | `samples/podman/env.sample` | Base env: floor, default line, limits, provider URLs/model. **No API keys** |
@@ -138,7 +140,7 @@ injects the real credential only for configured provider API routes and strips
 | Workspace path | Optional path before `--` (or a leading existing directory): `codewhale 10 /path -- bash` |
 | Providers | `/provider` switching (deepseek, openai, anthropic, google) via proxy-injected keys; placeholders only in the agent |
 | Preflight | Readiness gate with an optional live contract check |
-| Build/run split | `bin/build.sh` builds the local image from `common/docker` and prepares proxy/network/volumes; launchers only run |
+| Build/run split | `bin/build.sh` builds the local image from `common/docker` and prepares proxy/network/volumes; launchers only run (the wrapper may `codew-proxy ensure` the shared proxy) |
 | Floor warning | Warns below `CODEWHALE_VULN_FLOOR` |
 
 ## Deliberately dropped

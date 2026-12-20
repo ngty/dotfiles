@@ -6,6 +6,8 @@ CERTS_DIR="$CONFIG_DIR/certs"
 ALLOWLIST_FILE="$CONFIG_DIR/allowlist.txt"
 SECRETS_FILE="$CONFIG_DIR/secrets.env"
 ADDON_FILE="$CONFIG_DIR/addon.py"
+ADDON_MARKER="$CONFIG_DIR/.addon.sha256"
+LOCK_FILE="$CONFIG_DIR/.codew-proxy.lock"
 RESOLV_FILE="$CONFIG_DIR/resolv.conf"
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
@@ -30,10 +32,12 @@ seed_from_sample() {
   echo "Created $dest from $2"
 }
 
-ensure_files() {
+seed_support_files() {
   seed_from_sample "$ALLOWLIST_FILE" allowlist.txt.sample
   seed_from_sample "$RESOLV_FILE" resolv.conf.sample
+}
 
+ensure_secrets() {
   if [[ ! -f "$SECRETS_FILE" ]]; then
     echo "Secrets file '$SECRETS_FILE' not found."
     read -rsp "Enter your DeepSeek API Key (hidden; other providers can be added later): " api_key
@@ -57,8 +61,12 @@ EOF
   else
     chmod 600 "$SECRETS_FILE"
   fi
+}
 
-  cat << 'EOF' > "$ADDON_FILE"
+# Write the mitmproxy addon to the given path. The content is deterministic so
+# `ensure` can compare hashes to decide whether a running proxy is stale.
+render_addon() {
+  cat << 'EOF' > "$1"
 import fnmatch
 import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -204,6 +212,19 @@ def request(flow: http.HTTPFlow) -> None:
 EOF
 }
 
+write_addon() {
+  render_addon "$ADDON_FILE"
+}
+
+record_addon_marker() {
+  sha256sum "$ADDON_FILE" | awk '{ print $1 }' > "$ADDON_MARKER"
+}
+
+proxy_is_running() {
+  podman container exists "$PROXY_CONTAINER" >/dev/null 2>&1 || return 1
+  [[ "$(podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER" 2>/dev/null || true)" == "true" ]]
+}
+
 ensure_network() {
   if ! podman network exists "$NET_NAME" 2>/dev/null; then
     echo "Creating isolated internal Podman network '$NET_NAME'..."
@@ -211,18 +232,9 @@ ensure_network() {
   fi
 }
 
-start_proxy() {
-  ensure_files
-  ensure_network
-
-  if podman container exists "$PROXY_CONTAINER" 2>/dev/null; then
-    if [[ "$(podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER")" == "true" ]]; then
-      echo "Proxy '$PROXY_CONTAINER' is already running."
-      return 0
-    fi
-    podman rm -f "$PROXY_CONTAINER" >/dev/null
-  fi
-
+# Start the container from the already-rendered addon.py. Caller owns the
+# existence check, network preparation and marker bookkeeping.
+start_container() {
   echo "Starting hardened credential-injecting egress proxy..."
   # Attach both networks in the single `podman run`: rootless Podman turns a
   # bare `--network default` into pasta/slirp4netns mode, which cannot later be
@@ -265,6 +277,55 @@ stop_proxy() {
   fi
 }
 
+remove_container_if_present() {
+  if podman container exists "$PROXY_CONTAINER" 2>/dev/null; then
+    podman rm -f "$PROXY_CONTAINER" >/dev/null
+  fi
+}
+
+start_proxy() {
+  seed_support_files
+  ensure_secrets
+  ensure_network
+  write_addon
+
+  if proxy_is_running; then
+    echo "Proxy '$PROXY_CONTAINER' is already running."
+    return 0
+  fi
+  remove_container_if_present
+
+  start_container
+  record_addon_marker
+}
+
+# Idempotent: leave a running, up-to-date proxy alone; start a stopped one;
+# restart only when the generated addon drifted from what the running container
+# loaded. Never prompts for secrets (codew-safe still gates on configured keys).
+ensure_proxy() {
+  seed_support_files
+  ensure_network
+
+  local tmp hash recorded
+  tmp="${ADDON_FILE}.tmp.$$"
+  render_addon "$tmp"
+  hash="$(sha256sum "$tmp" | awk '{ print $1 }')"
+  recorded="$(cat "$ADDON_MARKER" 2>/dev/null || true)"
+
+  if proxy_is_running && [[ -n "$recorded" && "$recorded" == "$hash" ]]; then
+    rm -f "$tmp"
+    return 0
+  fi
+
+  mv "$tmp" "$ADDON_FILE"
+  if proxy_is_running; then
+    echo "Proxy addon changed; restarting '$PROXY_CONTAINER' to load it."
+  fi
+  remove_container_if_present
+  start_container
+  record_addon_marker
+}
+
 status_proxy() {
   if podman container exists "$PROXY_CONTAINER" 2>/dev/null &&      [[ "$(podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER")" == "true" ]]; then
     echo "Status: RUNNING ($PROXY_CONTAINER)"
@@ -280,6 +341,13 @@ case "${1:-start}" in
   start)
     start_proxy
     ;;
+  ensure)
+    if command -v flock >/dev/null 2>&1; then
+      exec 9>"$LOCK_FILE"
+      flock -w 30 9 || { echo "Error: timed out waiting for $LOCK_FILE" >&2; exit 1; }
+    fi
+    ensure_proxy
+    ;;
   stop)
     stop_proxy
     ;;
@@ -294,7 +362,7 @@ case "${1:-start}" in
     podman logs -f "$PROXY_CONTAINER"
     ;;
   *)
-    echo "Usage: $0 {start|stop|restart|status|logs}" >&2
+    echo "Usage: $0 {start|stop|restart|ensure|status|logs}" >&2
     exit 1
     ;;
 esac

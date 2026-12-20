@@ -261,8 +261,10 @@ podman run --rm -v "codewhale-home-<hash>:/to" -v "$PWD:/backup:Z" docker.io/lib
   no iptables/UID remap) runs; do not build podman with the Docker entrypoint.
 - **Run requires build.** `bin/codew-safe` does not build images or start the
   proxy; if the runtime is not prepared it refuses and tells you to run
-  `bin/build.sh`. Run `build.sh` from the checkout (it needs `common/docker`),
-  or set `CODEWHALE_BUILD_CONTEXT=/path/to/common/docker`.
+  `bin/build.sh`. `scripts/codewhale` runs `codew-proxy ensure` first, so the
+  proxy is started/refreshed automatically on launch (the image and shared
+  volumes are still build-time only). Run `build.sh` from the checkout (it needs
+  `common/docker`), or set `CODEWHALE_BUILD_CONTEXT=/path/to/common/docker`.
 - **Per-project volumes.** Each workspace path gets its own
   `codewhale-home-<hash>`; back up the right one (or all of them).
 - **Shared proxy config.** `~/.config/codewhale-proxy` is shared with

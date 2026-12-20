@@ -36,7 +36,8 @@ env plus the lines you use:
   cp samples/podman/env-10.sample ~/.config/codewhale-podman/env-10
 
 The image is built locally by bin/build.sh from the shared common/docker
-context; this wrapper only launches.
+context. This wrapper ensures the shared egress proxy is running and current,
+then hands off to bin/codew-safe.
 EOF
     exit "${1:-0}"
 }
@@ -72,5 +73,11 @@ else
         printf '%s' "${CODEWHALE_VERSION:-}" >/dev/null
     ) || exit $?
 fi
+
+# Make sure the shared egress proxy is up and has the current addon before
+# codew-safe's readiness gate runs. `ensure` is idempotent: a no-op when the
+# proxy is running with the current addon, starts a stopped proxy, and restarts
+# only when the generated addon changed.
+"${PROJECT_ROOT}/bin/codew-proxy" ensure >&2
 
 exec "${PROJECT_ROOT}/bin/codew-safe" "$@"
