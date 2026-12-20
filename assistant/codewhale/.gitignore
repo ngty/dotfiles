@@ -1,0 +1,3 @@
+# Local deployment configs — live env files, proxy secrets, and certs.
+# Linked from ~/.config/codewhale/{docker,podman,proxy}; never commit.
+local/

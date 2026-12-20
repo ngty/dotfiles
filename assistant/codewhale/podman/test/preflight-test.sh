@@ -12,8 +12,10 @@ PASS=0
 FAIL=0
 
 rm -rf "$T/.tmp2"
-mkdir -p "$BIN" "$HOME_T/.config/codewhale-podman" \
-    "$HOME_T/.config/codewhale-proxy/certs"
+mkdir -p "$BIN" "$T/.tmp2/local/podman" "$T/.tmp2/local/proxy/certs" \
+    "$HOME_T/.config/codewhale"
+ln -s "$T/.tmp2/local/podman" "$HOME_T/.config/codewhale/podman"
+ln -s "$T/.tmp2/local/proxy" "$HOME_T/.config/codewhale/proxy"
 
 # Toggles: PODMAN_INTERNAL=false exposes a network with a gateway.
 cat >"$BIN/podman" <<'EOF'
@@ -30,11 +32,11 @@ EOF
 chmod +x "$BIN/podman"
 
 printf '%s\n' 'export CODEWHALE_VERSION="0.10.4"' \
-    >"$HOME_T/.config/codewhale-podman/env-10"
-: >"$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
-printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
-printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
-chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
+    >"$HOME_T/.config/codewhale/podman/env-10"
+: >"$HOME_T/.config/codewhale/proxy/certs/mitmproxy-ca-cert.pem"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
+printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 
 check() { # check <label> <needle> [<avoid>]
     local label="$1" needle="$2" avoid="${3:-}"
@@ -56,28 +58,28 @@ check "healthy setup sees the populated key" "DEEPSEEK_API_KEY is populated"
 PODMAN_INTERNAL=false check "a network with a gateway is rejected" "is NOT internal"
 PODMAN_PROXY_RUNNING=false check "a stopped proxy is rejected" "exists but is stopped"
 
-chmod 644 "$HOME_T/.config/codewhale-proxy/secrets.env"
+chmod 644 "$HOME_T/.config/codewhale/proxy/secrets.env"
 check "world-readable secrets are rejected" "expected 600"
 
-printf 'example.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
+printf 'example.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
 check "an allowlist without the model API is rejected" "does not contain api.deepseek.com"
 
-rm -f "$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
+rm -f "$HOME_T/.config/codewhale/proxy/certs/mitmproxy-ca-cert.pem"
 check "a missing CA certificate is rejected" "CA certificate missing"
 
 # Restore a healthy baseline, then exercise provider-specific policy.
-: >"$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
-printf 'DASHSCOPE_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
-chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
-printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
+: >"$HOME_T/.config/codewhale/proxy/certs/mitmproxy-ca-cert.pem"
+printf 'DASHSCOPE_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
 check "configured DashScope key requires its host" "does not contain dashscope-intl.aliyuncs.com"
 
-printf 'GEMINI_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
-printf 'generativelanguage.googleapis.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
+printf 'GEMINI_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
+printf 'generativelanguage.googleapis.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
 check "configured Gemini key accepts its host" "allowlist names generativelanguage.googleapis.com"
 
-printf '# no provider keys\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
-chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
+printf '# no provider keys\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 check "no configured provider key is rejected" "no provider API key is populated"
 
 echo

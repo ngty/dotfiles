@@ -1,6 +1,6 @@
 #!/bin/sh
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-ENV_FILE="${HOME}/.config/codewhale/env"
+ENV_FILE="${HOME}/.config/codewhale/docker/env"
 
 # Capture a caller-provided version override (e.g. CODEWHALE_VERSION=x.y.z ./bin/build.sh)
 # before sourcing the env file, which would otherwise overwrite it.

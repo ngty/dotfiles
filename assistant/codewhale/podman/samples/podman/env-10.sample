@@ -1,6 +1,6 @@
 # CodeWhale 0.10 line — declarative pin for this version line.
 #
-# Deploy: cp samples/podman/env-10.sample ~/.config/codewhale-podman/env-10
+# Deploy: cp samples/podman/env-10.sample local/podman/env-10
 # Select: ./scripts/codewhale 10   (also the default for plain bin/codew-safe)
 #
 # 0.10.4 is the newest release that clears the 7-day age gate in UPDATE.md.

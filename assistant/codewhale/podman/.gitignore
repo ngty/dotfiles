@@ -1,6 +1,6 @@
 # CodeWhale podman tree — generated state and local config
 #
-# Proxy runtime state lives in ~/.config/codewhale-proxy (outside the repo);
+# Proxy runtime state lives in ~/.config/codewhale/proxy (symlinked to local/proxy);
 # these are only the build/test artifacts that must never be committed.
 out/
 sessions/

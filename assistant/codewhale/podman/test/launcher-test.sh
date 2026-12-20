@@ -21,8 +21,10 @@ PASS=0
 FAIL=0
 
 rm -rf "$T/.tmp"
-mkdir -p "$BIN" "$HOME_T/.config/codewhale-podman" "$HOME_T/.config/codewhale-proxy/certs" \
-         "$HOME_T/.config/codewhale/skills"
+mkdir -p "$BIN" "$T/.tmp/local/podman" "$T/.tmp/local/proxy/certs" \
+         "$HOME_T/.config/codewhale" "$HOME_T/.config/codewhale/skills"
+ln -s "$T/.tmp/local/podman" "$HOME_T/.config/codewhale/podman"
+ln -s "$T/.tmp/local/proxy" "$HOME_T/.config/codewhale/proxy"
 
 # --- fake podman -----------------------------------------------------------
 cat >"$BIN/podman" <<EOF
@@ -47,18 +49,18 @@ EOF
 chmod +x "$BIN/podman"
 
 # --- config: profiles + proxy state ----------------------------------------
-printf '%s\n' 'export CODEWHALE_VULN_FLOOR="0.9.0"' >"$HOME_T/.config/codewhale-podman/env"
+printf '%s\n' 'export CODEWHALE_VULN_FLOOR="0.9.0"' >"$HOME_T/.config/codewhale/podman/env"
 printf '%s\n' \
     'export DASHSCOPE_OPENAI_URL="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"' \
     'export DASHSCOPE_ANTHROPIC_URL="https://dashscope-intl.aliyuncs.com/apps/anthropic"' \
     'export GOOGLE_MODEL="gemini-3.1-pro-preview"' \
-    >>"$HOME_T/.config/codewhale-podman/env"
-printf '%s\n' 'export CODEWHALE_VERSION="0.8.66"' >"$HOME_T/.config/codewhale-podman/env-8"
-printf '%s\n' 'export CODEWHALE_VERSION="0.10.4"' >"$HOME_T/.config/codewhale-podman/env-10"
-: >"$HOME_T/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"
-printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale-proxy/allowlist.txt"
-printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale-proxy/secrets.env"
-chmod 600 "$HOME_T/.config/codewhale-proxy/secrets.env"
+    >>"$HOME_T/.config/codewhale/podman/env"
+printf '%s\n' 'export CODEWHALE_VERSION="0.8.66"' >"$HOME_T/.config/codewhale/podman/env-8"
+printf '%s\n' 'export CODEWHALE_VERSION="0.10.4"' >"$HOME_T/.config/codewhale/podman/env-10"
+: >"$HOME_T/.config/codewhale/proxy/certs/mitmproxy-ca-cert.pem"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
+printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
+chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 
 project="$T/.tmp/proj"
 mkdir -p "$project/sub/.git" "$project/other" "$project/.env" 2>/dev/null || true
@@ -158,9 +160,9 @@ run "missing profile is an error" 1 "profile not found" "-" -- \
     bash -c 'CODEWHALE_ENV_PROFILE=env-99 exec "'"$ROOT"'/scripts/codewhale" 99 -- true'
 
 run "missing CA cert refuses" 1 "CA certificate missing" "-" -- \
-    bash -c 'mv "$HOME/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem" /tmp/ca.$$; \
+    bash -c 'mv "$HOME/.config/codewhale/proxy/certs/mitmproxy-ca-cert.pem" /tmp/ca.$$; \
              "'"$ROOT"'/scripts/codewhale" 10 -- true; rc=$?; \
-             mv /tmp/ca.$$ "$HOME/.config/codewhale-proxy/certs/mitmproxy-ca-cert.pem"; exit $rc'
+             mv /tmp/ca.$$ "$HOME/.config/codewhale/proxy/certs/mitmproxy-ca-cert.pem"; exit $rc'
 
 run "proxy attaches both networks in one run" 0 \
     "--network bridge --network codewhale-isolated-net:alias=egress-proxy" \
@@ -168,10 +170,10 @@ run "proxy attaches both networks in one run" 0 \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 
 run "proxy seeds allowlist and resolv.conf from samples" 0 "Created" "-" -- \
-    bash -c 'rm -f "$HOME/.config/codewhale-proxy/"{allowlist.txt,resolv.conf}; \
+    bash -c 'rm -f "$HOME/.config/codewhale/proxy/"{allowlist.txt,resolv.conf}; \
              FAKE_CONTAINER_EXISTS=1 "'"$ROOT"'/bin/codew-proxy" start; rc=$?; \
-             test -f "$HOME/.config/codewhale-proxy/allowlist.txt" && \
-             test -f "$HOME/.config/codewhale-proxy/resolv.conf"; exit $rc'
+             test -f "$HOME/.config/codewhale/proxy/allowlist.txt" && \
+             test -f "$HOME/.config/codewhale/proxy/resolv.conf"; exit $rc'
 
 run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/etc/resolv.conf" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
@@ -187,10 +189,10 @@ run "ensure does not remove a current running proxy" 0 "-" "podman rm -f" -- \
 
 run "ensure restarts a running proxy when the addon drifted" 0 \
     "podman rm -f codewhale-egress-proxy" "-" -- \
-    bash -c 'echo stale > "$HOME/.config/codewhale-proxy/.addon.sha256"; \
+    bash -c 'echo stale > "$HOME/.config/codewhale/proxy/.addon.sha256"; \
              exec "'"$ROOT"'/bin/codew-proxy" ensure'
 
-printf '# note\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n' >"$HOME_T/.config/codewhale-proxy/resolv.conf"
+printf '# note\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n' >"$HOME_T/.config/codewhale/proxy/resolv.conf"
 run "proxy keeps an edited resolv.conf, first nameserver only" 0 "--dns 9.9.9.9 " "--dns 8.8.8.8" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 
@@ -278,7 +280,7 @@ run "configured provider placeholders are forwarded" 0 \
 
 run "DashScope and Gemini placeholders are forwarded" 0 \
     "-e OPENAI_API_KEY=codewhale-proxy-managed -e ANTHROPIC_API_KEY=codewhale-proxy-managed -e GEMINI_API_KEY=codewhale-proxy-managed" "-" -- \
-    bash -c 'f="$HOME/.config/codewhale-proxy/secrets.env"; cp "$f" "$f.bak"; \
+    bash -c 'f="$HOME/.config/codewhale/proxy/secrets.env"; cp "$f" "$f.bak"; \
              printf "DASHSCOPE_API_KEY=test\nGEMINI_API_KEY=test\n" >> "$f"; \
              "'"$ROOT"'/scripts/codewhale" 10 -- true; rc=$?; \
              mv "$f.bak" "$f"; exit $rc'
@@ -288,7 +290,7 @@ run "DashScope base URLs and Gemini model are forwarded" 0 \
     "$ROOT/scripts/codewhale" 10 -- true
 
 run "generated addon maps every provider route" 0 "-" "-" -- \
-    bash -c 'f="$HOME/.config/codewhale-proxy/addon.py"; \
+    bash -c 'f="$HOME/.config/codewhale/proxy/addon.py"; \
              grep -q dashscope-intl.aliyuncs.com "$f" && \
              grep -q generativelanguage.googleapis.com "$f" && \
              grep -q DASHSCOPE_API_KEY "$f" && \
@@ -301,7 +303,7 @@ run "optional quadlet units ship under samples/quadlet" 0 "-" "-" -- \
 
 if command -v python3 >/dev/null 2>&1; then
     run "generated addon injects credentials and enforces policy" 0 "-" "-" -- \
-        python3 "$T/addon-test.py" "$HOME_T/.config/codewhale-proxy/addon.py"
+        python3 "$T/addon-test.py" "$HOME_T/.config/codewhale/proxy/addon.py"
 else
     echo "skip generated addon behavior test (python3 not installed)"
 fi

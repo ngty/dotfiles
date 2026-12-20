@@ -2,7 +2,7 @@
 
 How to safely move this hardened podman workspace to a new CodeWhale version.
 The version is **not** hardcoded anywhere — per-line pins live in
-`~/.config/codewhale-podman/env-<line>`. There is no prebuilt hardened tag:
+`~/.config/codewhale/podman/env-<line>`. There is no prebuilt hardened tag:
 `bin/build.sh` builds `local/codewhale:v<VERSION>-hardened` with `podman build`
 from the shared `common/docker` context, and hardening is applied at run time.
 Preparation/build is a separate step from launch: the launchers only run.
@@ -13,7 +13,7 @@ Preparation/build is a separate step from launch: the launchers only run.
 # 1. Verify the target version is safe (see "Decision gates" below)
 # 2. Back up the project's state volume before the first run on the new version
 # 3. Change the version in the per-line profile:
-edit ~/.config/codewhale-podman/env-10     # CODEWHALE_VERSION="x.y.z"
+edit ~/.config/codewhale/podman/env-10     # CODEWHALE_VERSION="x.y.z"
 # 4. Build the new version (local image + proxy/network), then smoke-test:
 ./bin/build.sh
 ./scripts/codewhale 10 -- --version
@@ -25,9 +25,9 @@ edit ~/.config/codewhale-podman/env-10     # CODEWHALE_VERSION="x.y.z"
 ## Where the version lives
 
 - **Per-line profiles**: each line's pin lives in
-  `~/.config/codewhale-podman/env-<line>` (`env-10`, `env-9`, `env-8`), copied
+  `~/.config/codewhale/podman/env-<line>` (`env-10`, `env-9`, `env-8`), copied
   from the matching `samples/podman/env-<line>.sample`. The base
-  `~/.config/codewhale-podman/env` holds non-secret config — the floor, default
+  `~/.config/codewhale/podman/env` holds non-secret config — the floor, default
   line name, limits, and optional provider URLs/model pins — not credentials or a
   version pin.
 - **Loading**: `bin/profile.sh` sources the selected profile. `bin/build.sh`,
@@ -93,7 +93,7 @@ Rules:
 
 - The **floor** is the highest `first_patched_version` across non-withdrawn
   advisories, recorded in one place: `CODEWHALE_VULN_FLOOR` in
-  `~/.config/codewhale-podman/env` (`bin/codew-safe` warns below it). **As of
+  `~/.config/codewhale/podman/env` (`bin/codew-safe` warns below it). **As of
   2026-12-11 the floor is `0.9.0`**: two high-severity advisories published
   2026-11-19 cover `<= 0.8.67` and are patched in 0.9.0
   (`GHSA-8hp3-xxrg-v9c8`, `GHSA-3mgh-93r5-r7jf`). The shipped `env-8` pin
@@ -143,7 +143,7 @@ by what actually needs work.
   plus `/home/codewhale/.deepseek`. The state volume mounts at the first path.
 - **Provider selection is in-session.** `CODEWHALE_PROVIDER` is ignored with a
   warning and never forwarded; choose the provider with `/provider` or saved
-  config. Real keys stay in `~/.config/codewhale-proxy/secrets.env`; the
+  config. Real keys stay in `~/.config/codewhale/proxy/secrets.env`; the
   container receives placeholders for configured providers.
 - **Legacy state.** `~/.deepseek/` remains a **read** fallback; the runtime
   writes to `~/.codewhale/`. No state migration is required.
@@ -191,7 +191,7 @@ by what actually needs work.
 2. **Run the checks above** (advisories + releases) and apply the gates.
 3. **Review release notes** for the chosen tag (breaking changes, hardening
    changes, config/sandbox defaults).
-4. **Edit the per-line pin** in `~/.config/codewhale-podman/env-<line>`:
+4. **Edit the per-line pin** in `~/.config/codewhale/podman/env-<line>`:
    ```sh
    export CODEWHALE_VERSION="x.y.z"
    ```
@@ -227,16 +227,17 @@ by what actually needs work.
    - `preflight.sh --full` reports no default route and a healthy internal
      network
 9. **Switch providers in-session** with `/provider`; confirm the matching host is
-   in `~/.config/codewhale-proxy/allowlist.txt` and its key is populated in
+   in `~/.config/codewhale/proxy/allowlist.txt` and its key is populated in
    `secrets.env`.
-10. **Commit** any repo changes if `env.sample`, docs, or scripts changed; env
-    lives outside the repo.
+10. **Commit** any repo changes if `samples/podman`, docs, or scripts changed;
+    config edits live under `local/podman` and `local/proxy`, which should stay
+    untracked.
 
 ## Rollback
 
 ```sh
 # Put the previous version back in the per-line profile, then re-prepare:
-edit ~/.config/codewhale-podman/env-10      # CODEWHALE_VERSION="<previous>"
+edit ~/.config/codewhale/podman/env-10      # CODEWHALE_VERSION="<previous>"
 ./bin/build.sh
 ```
 
@@ -267,7 +268,7 @@ podman run --rm -v "codewhale-home-<hash>:/to" -v "$PWD:/backup:Z" docker.io/lib
   `common/docker`), or set `CODEWHALE_BUILD_CONTEXT=/path/to/common/docker`.
 - **Per-project volumes.** Each workspace path gets its own
   `codewhale-home-<hash>`; back up the right one (or all of them).
-- **Shared proxy config.** `~/.config/codewhale-proxy` is shared with
+- **Shared proxy config.** `~/.config/codewhale/proxy` is shared with
   `codew-safe-v3`; `codew-proxy start` overwrites `addon.py`, and `bin/build.sh`
   restarts a running proxy to load the new routes. The container/network names
   must stay the same or the trees will fight.

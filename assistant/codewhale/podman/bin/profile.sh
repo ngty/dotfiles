@@ -4,7 +4,7 @@
 # Sourced by bin/codew-safe and scripts/codewhale — never executed.
 #
 # Same contract as 0.8.x/bin/profile.sh, with one difference: the profile
-# directory is the podman tree's own (~/.config/codewhale-podman), so the
+# directory is the podman tree's own (~/.config/codewhale/podman), so the
 # version pins here cannot drift with (or overwrite) the docker workspace's.
 #
 # Sets CODEWHALE_VERSION, plus CODEWHALE_REGISTRY when the profile sets one.

@@ -13,7 +13,7 @@
 # config files and regenerates addon.py) and creates the shared toolchain
 # volume. bin/codew-safe then only launches the built image.
 #
-# Version comes from a profile (~/.config/codewhale-podman/env-<line>), selected
+# Version comes from a profile (~/.config/codewhale/podman/env-<line>), selected
 # with CODEWHALE_ENV_PROFILE (default env-10) or pinned directly:
 #
 #   CODEWHALE_VERSION=0.10.4 ./bin/build.sh
@@ -22,8 +22,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
-CW_CONFIG_DIR="${CODEWHALE_PODMAN_CONFIG:-${HOME}/.config/codewhale-podman}"
-PROXY_CONFIG_DIR="${CODEWHALE_PROXY_CONFIG:-${HOME}/.config/codewhale-proxy}"
+CW_CONFIG_DIR="${CODEWHALE_PODMAN_CONFIG:-${HOME}/.config/codewhale/podman}"
+PROXY_CONFIG_DIR="${CODEWHALE_PROXY_CONFIG:-${HOME}/.config/codewhale/proxy}"
 ENV_FILE="${CW_CONFIG_DIR}/env"
 
 NET_NAME="codewhale-isolated-net"
@@ -48,7 +48,7 @@ usage: bin/build.sh [--pull] [WORKSPACE]
 
   --pull is passed through to `podman build` to refresh the base image.
 
-  Version comes from a profile (~/.config/codewhale-podman/env-<line>),
+  Version comes from a profile (~/.config/codewhale/podman/env-<line>),
   selected with CODEWHALE_ENV_PROFILE (default env-10) or pinned directly:
 
     CODEWHALE_VERSION=0.10.4 ./bin/build.sh

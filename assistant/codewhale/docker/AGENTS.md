@@ -5,7 +5,7 @@
 This is a hardened Docker workspace for running AI coding agents inside a security-constrained container. It builds on the CodeWhale base image and adds network isolation, user remapping, and container-level confinement at runtime. Note that the runtime's *own* OS command sandbox is not enforced on Linux without bubblewrap, which this image does not ship — `sandbox_mode` is advisory here, and the real scoping comes from the bind mounts.
 
 - **Base image**: `ghcr.io/<registry>/codewhale:v${CODEWHALE_VERSION}`. The registry is derived by `bin/build.sh` from the version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later (each org 404s for the other's line). It is never hardcoded.
-- **Version pin**: one declarative file per line — `~/.config/codewhale/env-<line>` (`env-8`, `env-9`, `env-10`), copied from `samples/docker/env-<line>.sample`. `bin/profile.sh` is the only thing that loads them.
+- **Version pin**: one declarative file per line — `~/.config/codewhale/docker/env-<line>` (`env-8`, `env-9`, `env-10`), copied from `samples/docker/env-<line>.sample`. `bin/profile.sh` is the only thing that loads them. `~/.config/codewhale/docker` is a symlink to the checkout's `local/docker/` config directory.
 - **Local tag**: `local/codewhale:v${CODEWHALE_VERSION}-hardened`
 - **Entrypoint**: `docker/entrypoint.sh` (dispatcher) → `entrypoint-docker.sh` — runs before any user command, applies hardening; selected via `CODEWHALE_CONTAINER_ENGINE` (default `docker`)
 - **Default command**: execs the first runtime found — `codewhale-tui` on 0.8.x/0.9.x, `codewhale`/`codew` on 0.10.x+. A 0.10.x image ships **no** `codewhale-tui`.
@@ -47,7 +47,7 @@ CODEWHALE_VERSION=0.9.13 ./bin/build.sh && CODEWHALE_VERSION=0.9.13 ./bin/run.sh
 A manual `docker build` must pass **both** build args, because the Dockerfile has no defaults:
 
 ```sh
-. ~/.config/codewhale/env            # loads CODEWHALE_VERSION via the profile
+. ~/.config/codewhale/docker/env            # loads CODEWHALE_VERSION via the profile
 docker build --build-arg CODEWHALE_VERSION="$CODEWHALE_VERSION" \
   --build-arg CODEWHALE_REGISTRY="ghcr.io/codewhale-hq/codewhale" \
   -t "local/codewhale:v${CODEWHALE_VERSION}-hardened" docker
@@ -56,7 +56,7 @@ docker build --build-arg CODEWHALE_VERSION="$CODEWHALE_VERSION" \
 ## Run Commands
 
 ```sh
-# Launch the agent session (requires API credentials in ~/.config/codewhale/env)
+# Launch the agent session (requires API credentials in ~/.config/codewhale/docker/env)
 ./bin/run.sh
 
 # Drop into a shell inside the container

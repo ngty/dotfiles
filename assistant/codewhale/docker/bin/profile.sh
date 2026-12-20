@@ -2,7 +2,7 @@
 # Resolve and source the active version-line profile.
 #
 # Sourced by bin/run.sh, bin/build.sh and scripts/codewhale after they read
-# ~/.config/codewhale/env. That file only *declares* which line is active
+# ~/.config/codewhale/docker/env. That file only *declares* which line is active
 # (CODEWHALE_ENV_PROFILE); loading the pin happens here so the data file stays
 # data. scripts/codewhale exports CODEWHALE_ENV_PROFILE to pick another line.
 #
@@ -17,7 +17,7 @@ if [ -n "${CODEWHALE_VERSION:-}" ]; then
 fi
 
 CW_PROFILE="${CODEWHALE_ENV_PROFILE:-env-10}"
-CW_PROFILE_FILE="${HOME}/.config/codewhale/${CW_PROFILE}"
+CW_PROFILE_FILE="${HOME}/.config/codewhale/docker/${CW_PROFILE}"
 
 if [ -f "$CW_PROFILE_FILE" ]; then
     # shellcheck disable=SC1090

@@ -1,22 +1,25 @@
 # CodeWhale Hardened Workspace
 
-Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWhale) — a containerized AI coding agent with network isolation, user remapping, and terminal TUI execution. The CodeWhale version is pinned per version line in `~/.config/codewhale/env-<line>`.
+Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWhale) — a containerized AI coding agent with network isolation, user remapping, and terminal TUI execution. The CodeWhale version is pinned per version line in `~/.config/codewhale/docker/env-<line>`.
 
 ## Prerequisites
 
 - Docker (with BuildKit support)
-- Environment files under `~/.config/codewhale/`: a base `env` for credentials,
-  plus one declarative profile per version line you want to run.
+- Config under `local/docker/` in the checkout, with `~/.config/codewhale/docker`
+  as a symlink to it: a base `env` for credentials, plus one declarative profile
+  per version line you want to run.
 
   ```sh
-  mkdir -p ~/.config/codewhale
-  cp samples/docker/env.sample    ~/.config/codewhale/env
-  cp samples/docker/env-10.sample ~/.config/codewhale/env-10
-  cp samples/docker/env-9.sample  ~/.config/codewhale/env-9
-  cp samples/docker/env-8.sample  ~/.config/codewhale/env-8
+  REPO_ROOT="$(cd .. && pwd -P)"   # run from the docker/ tree
+  mkdir -p "$REPO_ROOT/local/docker" ~/.config/codewhale
+  cp samples/docker/env.sample    "$REPO_ROOT/local/docker/env"
+  cp samples/docker/env-10.sample "$REPO_ROOT/local/docker/env-10"
+  cp samples/docker/env-9.sample  "$REPO_ROOT/local/docker/env-9"
+  cp samples/docker/env-8.sample  "$REPO_ROOT/local/docker/env-8"
+  ln -s "$REPO_ROOT/local/docker" ~/.config/codewhale/docker
   ```
 
-  Then fill credentials into `~/.config/codewhale/env`. It sources the active
+  Then fill credentials into `~/.config/codewhale/docker/env`. It sources the active
   profile at the bottom, so credentials live in exactly one file:
 
   ```sh
@@ -43,7 +46,7 @@ Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWh
   registry override:
 
   ```sh
-  # ~/.config/codewhale/env-8
+  # ~/.config/codewhale/docker/env-8
   export CODEWHALE_VERSION="0.8.66"
   ```
 
@@ -58,7 +61,7 @@ Hardened Docker workspace for [CodeWhale](https://github.com/codewhale-hq/CodeWh
 ./bin/run.sh                            # same launcher without line selection
 ```
 
-Every key present in `~/.config/codewhale/env` is forwarded into the
+Every key present in `~/.config/codewhale/docker/env` is forwarded into the
 container, so one launch serves every configured provider: switch with
 `/provider google`, `/provider deepseek`, or `/provider openai` (no relaunch)
 as long as that provider's key is set there.
@@ -76,13 +79,13 @@ as long as that provider's key is set there.
 ./bin/build.sh
 ```
 
-The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends the upstream image `v${CODEWHALE_VERSION}` (version read from `~/.config/codewhale/env`). `build.sh` derives the upstream registry from that version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, while `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later — neither org backfills the other's line.
+The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends the upstream image `v${CODEWHALE_VERSION}` (version read from `~/.config/codewhale/docker/env`). `build.sh` derives the upstream registry from that version: `ghcr.io/hmbown/codewhale` serves 0.8.x / 0.9.x, while `ghcr.io/codewhale-hq/codewhale` serves 0.10.x and later — neither org backfills the other's line.
 
 ## Run
 
 `bin/run.sh` handles the full lifecycle:
 
-1. Loads API credentials and the pinned version from `~/.config/codewhale/env`
+1. Loads API credentials and the pinned version from `~/.config/codewhale/docker/env`
 2. Parses the workspace path and container command (split on `--`)
 3. Creates a persistent volume for CodeWhale state (`codewhale-home`)
 4. Launches the container with network admin capabilities and workspace mount
@@ -108,7 +111,7 @@ The image is tagged `local/codewhale:v${CODEWHALE_VERSION}-hardened` and extends
 ```
 
 `scripts/codewhale` selects a version line by sourcing its profile
-(`~/.config/codewhale/env-<line>`) rather than a floating tag, so a rebuild is
+(`~/.config/codewhale/docker/env-<line>`) rather than a floating tag, so a rebuild is
 reproducible. It builds the hardened image if it is missing, and warns —
 without blocking — when you select a version below `CODEWHALE_VULN_FLOOR` from
 the base env. The script holds no version numbers and no fallback pins: asking
@@ -142,7 +145,7 @@ common/docker/                (shared build context for docker and podman)
 | Volume permissions | Force-chowns the CodeWhale state volume on every startup so remapped UIDs always own their data |
 | Capability scoping | Only `NET_ADMIN` is added, on top of Docker's default set. It is then dropped from the **bounding set** before the agent execs, so root inside the container (sudo is passwordless) cannot flush the firewall rules. `NET_RAW` is dropped outright — nothing here needs packet-crafting sockets |
 | Resource limits | `--pids-limit 2048`, `--memory`/`--memory-swap` (default `8g`, override with `CODEWHALE_MEMORY`), a capped `--tmpfs /tmp` (default `1g`, `CODEWHALE_TMPFS_SIZE`) so scratch writes stay off the writable layer, and `--init` so `docker-init` reaps zombies instead of the agent being PID 1 |
-| Workspace guard | Refuses to run when the workspace resolves to `/`, `$HOME`, or an ancestor of it — launching from `~` would otherwise hand the agent `~/.ssh` and `~/.config/codewhale/env` read-write. Projects *under* `$HOME` still work |
+| Workspace guard | Refuses to run when the workspace resolves to `/`, `$HOME`, or an ancestor of it — launching from `~` would otherwise hand the agent `~/.ssh` and `~/.config/codewhale/docker/env` read-write. Projects *under* `$HOME` still work |
 | Secret delivery | API keys are written to a `0600` temp file and passed with `--env-file`, so they never appear in the `docker run` argv (`ps` visibility). The file is removed by an EXIT trap |
 | Git history protection | **Every** `.git` under the workspace — top-level repo, nested/vendored repos, and worktree `.git` files alike — is bind-mounted **read-only** over itself, so `commit`, `reset`, `gc`, `prune` and `reflog expire` fail while `status`/`log`/`diff`/`show` keep working (git only needs writes for mutations). The overlay cannot be undone from inside — remounting needs `CAP_SYS_ADMIN`, absent from the bounding set. Does **not** cover working-tree rewrites (`git checkout`, `restore`, `clean`), which stay possible by design |
 | DNS pinning | Container DNS is pinned to Cloudflare (1.1.1.1) and Google (8.8.8.8) to avoid local resolver leaks |
@@ -151,11 +154,11 @@ common/docker/                (shared build context for docker and podman)
 
 ## Customization
 
-- **Different image version**: set `CODEWHALE_VERSION` in `~/.config/codewhale/env`, then rebuild with `./bin/build.sh`
+- **Different image version**: set `CODEWHALE_VERSION` in `~/.config/codewhale/docker/env`, then rebuild with `./bin/build.sh`
 - **Additional apt packages**: add them to the `RUN apt-get install` line in `docker/Dockerfile`
 - **Network rules**: modify the iptables blocks in `docker/entrypoint-docker.sh`
 - **Entrypoint behavior**: with no command the entrypoint execs the first runtime it finds — `codewhale-tui` (0.8.x/0.9.x) or `codewhale`/`codew` (0.10.x+). Pass `bash` or `sh` as the first argument to override
-- **Provider switching**: use `/provider deepseek`, `/provider openai` (Qwen OpenAI-compatible), `/provider anthropic` (Qwen Anthropic-compatible), or `/provider google` (Gemini) inside a session. Provider credentials are passed through `run.sh` from `~/.config/codewhale/env` — every key present is forwarded, so one launch serves every configured provider. `run.sh` only requires that at least one of `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY` is set; `CODEWHALE_PROVIDER` from the environment is ignored with a warning so a stale shell export cannot pin the session.
+- **Provider switching**: use `/provider deepseek`, `/provider openai` (Qwen OpenAI-compatible), `/provider anthropic` (Qwen Anthropic-compatible), or `/provider google` (Gemini) inside a session. Provider credentials are passed through `run.sh` from `~/.config/codewhale/docker/env` — every key present is forwarded, so one launch serves every configured provider. `run.sh` only requires that at least one of `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY` is set; `CODEWHALE_PROVIDER` from the environment is ignored with a warning so a stale shell export cannot pin the session.
 - **Default models**: DeepSeek uses the provider default (`deepseek-flash`, the same base model as `deepseek-v4-flash`); leave it unset. Gemini is pinned with `GOOGLE_MODEL="gemini-3.1-pro-preview"` in `env`, which `run.sh` forwards. `GOOGLE_MODEL` applies only on the `google` route — verified under `provider=deepseek` it is ignored — and wins over `[providers.google].model` in the state volume, so an in-session model change does not outlive the session. Do **not** pin `DEEPSEEK_MODEL` the same way: it is applied as a generic model override and breaks a Google session with `model … is not available from provider 'google'`.
 
 ## Upgrading

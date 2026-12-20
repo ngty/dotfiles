@@ -18,8 +18,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
-CW_CONFIG_DIR="${CODEWHALE_PODMAN_CONFIG:-${HOME}/.config/codewhale-podman}"
-PROXY_CONFIG_DIR="${CODEWHALE_PROXY_CONFIG:-${HOME}/.config/codewhale-proxy}"
+CW_CONFIG_DIR="${CODEWHALE_PODMAN_CONFIG:-${HOME}/.config/codewhale/podman}"
+PROXY_CONFIG_DIR="${CODEWHALE_PROXY_CONFIG:-${HOME}/.config/codewhale/proxy}"
 NET_NAME="codewhale-isolated-net"
 PROXY_CONTAINER="codewhale-egress-proxy"
 CA_CERT="${PROXY_CONFIG_DIR}/certs/mitmproxy-ca-cert.pem"

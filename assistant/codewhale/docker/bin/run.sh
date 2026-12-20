@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # 1. Load Local Credentials
-ENV_FILE="${HOME}/.config/codewhale/env"
+ENV_FILE="${HOME}/.config/codewhale/docker/env"
 # Capture a caller-provided version override (e.g. CODEWHALE_VERSION=x.y.z) before
 # sourcing the env file, which would otherwise overwrite it.
 VERSION_OVERRIDE="${CODEWHALE_VERSION:-}"
@@ -110,7 +110,7 @@ fi
 
 # 4a. Refuse to bind-mount the home directory (or anything containing it) as the
 # workspace. Launching from ~ would otherwise hand the agent ~/.ssh and
-# ~/.config/codewhale/env — the real API keys — read-write.
+# ~/.config/codewhale/docker/env — the real API keys — read-write.
 HOME_REAL=$(cd "$HOME" && pwd -P)
 if [[ "$TARGET_DIR" == "/" ]] || [[ "$HOME_REAL" == "$TARGET_DIR" ]] || [[ "$HOME_REAL" == "$TARGET_DIR"/* ]]; then
     echo "❌ Error: refusing to use ${TARGET_DIR} as the workspace" >&2

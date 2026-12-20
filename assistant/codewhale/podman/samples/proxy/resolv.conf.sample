@@ -1,6 +1,6 @@
 # CodeWhale proxy upstream DNS — TEMPLATE
 #
-# Copied to ~/.config/codewhale-proxy/resolv.conf by `codew-proxy start` when
+# Copied to ~/.config/codewhale/proxy/resolv.conf by `codew-proxy start` when
 # missing. Run `codew-proxy restart` after editing.
 #
 # Only the FIRST `nameserver` line is used. The proxy sits on an internal

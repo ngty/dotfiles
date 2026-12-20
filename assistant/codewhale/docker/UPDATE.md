@@ -10,7 +10,7 @@ the build/run scripts.
 # 1. Verify the target version is safe (see "Decision gates" below)
 # 2. Back up agent state before the first run on the new version
 # 3. Change the version in one place:
-edit ~/.config/codewhale/env        # CODEWHALE_VERSION="x.y.z"
+edit ~/.config/codewhale/docker/env        # CODEWHALE_VERSION="x.y.z"
 # 4. Rebuild and smoke-test:
 ./bin/build.sh
 ./bin/run.sh -- codewhale --version
@@ -22,8 +22,8 @@ edit ~/.config/codewhale/env        # CODEWHALE_VERSION="x.y.z"
 ## Where the version lives
 
 - **Per-line profiles**: each line's pin lives in
-  `~/.config/codewhale/env-<line>` (`env-10`, `env-9`, `env-8`), copied from the
-  matching `samples/docker/env-<line>.sample`. The base `~/.config/codewhale/env` holds
+  `~/.config/codewhale/docker/env-<line>` (`env-10`, `env-9`, `env-8`), copied from the
+  matching `samples/docker/env-<line>.sample`. The base `~/.config/codewhale/docker/env` holds
   credentials, the floor and the default line name — it is data only, and it is
   not where the version lives.
 - **Loading**: `bin/profile.sh` sources the selected profile. `bin/run.sh`,
@@ -74,7 +74,7 @@ mirrors so the pull is not served from the old layer cache.
 ## Trying a version without editing env
 
 Export `CODEWHALE_VERSION` in the shell to override the pinned value without
-touching `~/.config/codewhale/env` (the scripts honor the shell override):
+touching `~/.config/codewhale/docker/env` (the scripts honor the shell override):
 
 ```sh
 export CODEWHALE_VERSION=0.9.13   # or: CODEWHALE_VERSION=0.9.13 ./bin/build.sh
@@ -108,7 +108,7 @@ Rules:
 
 - The **floor** is the highest `first_patched_version` across non-withdrawn
   advisories, and it is recorded in exactly one place: `CODEWHALE_VULN_FLOOR`
-  in `~/.config/codewhale/env` (`scripts/codewhale` reads it to warn). **As of
+  in `~/.config/codewhale/docker/env` (`scripts/codewhale` reads it to warn). **As of
   2026-12-11 the floor is `0.9.0`**: two high-severity
   advisories published 2026-11-19 cover `<= 0.8.67` and are patched in 0.9.0
   (`GHSA-8hp3-xxrg-v9c8` — automation `auto_approve` defaults to true, bypassing
@@ -222,7 +222,7 @@ Verified 2026-12-11 against `v0.10.4`. Classified by what actually needs work.
 2. **Run the checks above** (advisories + releases) and apply the gates.
 3. **Review release notes** for the chosen tag (breaking changes, hardening
    changes, config/sandbox defaults).
-4. **Edit the version** in `~/.config/codewhale/env`:
+4. **Edit the version** in `~/.config/codewhale/docker/env`:
    ```sh
    export CODEWHALE_VERSION="x.y.z"
    ```
@@ -253,14 +253,15 @@ Verified 2026-12-11 against `v0.10.4`. Classified by what actually needs work.
 
    None of these depend on the CodeWhale version: they are container-OS level,
    so the same checks pass on the 0.8.x and 0.10.x lines.
-9. **Commit** the change (env is outside the repo; the repo only needs commits
-   if `samples/docker/env.sample`, docs, or scripts change).
+9. **Commit** the change (profile/config edits live under `local/docker`, which
+   should stay untracked; commit the repo only for `samples/docker`, docs, or
+   scripts).
 
 ## Rollback
 
 ```sh
 # Put the previous version back and rebuild:
-edit ~/.config/codewhale/env        # CODEWHALE_VERSION="<previous>"
+edit ~/.config/codewhale/docker/env        # CODEWHALE_VERSION="<previous>"
 ./bin/build.sh
 ```
 

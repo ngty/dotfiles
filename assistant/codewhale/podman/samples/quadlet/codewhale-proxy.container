@@ -7,13 +7,13 @@ Wants=network-online.target
 ContainerName=codewhale-egress-proxy
 Image=docker.io/mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4
 Exec=mitmdump -s /config/addon.py --listen-port 8080 --set block_global=false --set termlog_verbosity=warn
-# Must match the first nameserver in ~/.config/codewhale-proxy/resolv.conf; the
+# Must match the first nameserver in ~/.config/codewhale/proxy/resolv.conf; the
 # internal network's own resolver cannot reach upstream hosts.
 DNS=1.1.1.1
 Network=bridge
 Network=codewhale-isolated-net.network:alias=egress-proxy
-Volume=%h/.config/codewhale-proxy:/config:ro,Z
-Volume=%h/.config/codewhale-proxy/certs:/home/mitmproxy/.mitmproxy:Z
+Volume=%h/.config/codewhale/proxy:/config:ro,Z
+Volume=%h/.config/codewhale/proxy/certs:/home/mitmproxy/.mitmproxy:Z
 
 [Service]
 Restart=always

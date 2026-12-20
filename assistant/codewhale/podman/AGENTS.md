@@ -36,7 +36,7 @@ is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
 
 - Attached to `codewhale-isolated-net`, which has **no gateway**. Direct egress
   does not exist; the only route out is `http://egress-proxy:8080`.
-- Only domains in `~/.config/codewhale-proxy/allowlist.txt` are reachable;
+- Only domains in `~/.config/codewhale/proxy/allowlist.txt` are reachable;
   others return **403**. On non-LLM hosts only `GET`/`HEAD`/`OPTIONS` are
   allowed, and `Authorization` headers are stripped — writes return **405**.
 - Do not retry a 403/405. Report the exact host so the user can allowlist it.
@@ -75,17 +75,17 @@ is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
   here.
 - **Proxy DNS is explicit.** The internal network's resolver cannot reach the
   internet, so `codew-proxy` passes a single `--dns` taken from
-  `~/.config/codewhale-proxy/resolv.conf` (more than one pushes that resolver
+  `~/.config/codewhale/proxy/resolv.conf` (more than one pushes that resolver
   first and breaks lookups). Config files are seeded from `samples/proxy/`
   and never overwritten.
 - **Keep the proxy contract.** `bin/codew-proxy` is a fork of v3's; it must keep
-  the same container name, network name, and `~/.config/codewhale-proxy` paths,
+  the same container name, network name, and `~/.config/codewhale/proxy` paths,
   or it will fight an already-running v3 proxy instead of reusing it.
 - **No secrets in the launcher's env.** The real keys live only in the proxy's
   `secrets.env` (`0600`). The launcher passes placeholders only for configured
   providers; do not "helpfully" forward a real key.
 - **The workspace guard is load-bearing.** It must keep refusing `$HOME` and its
-  ancestors — otherwise `~/.ssh` and `~/.config/codewhale-proxy/secrets.env`
+  ancestors — otherwise `~/.ssh` and `~/.config/codewhale/proxy/secrets.env`
   become writable from inside.
 - **Keep `.git` discovery unbounded.** A depth limit silently un-protects deeper
   vendored repos.

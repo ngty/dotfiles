@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CONFIG_DIR="$HOME/.config/codewhale-proxy"
+CONFIG_DIR="$HOME/.config/codewhale/proxy"
 CERTS_DIR="$CONFIG_DIR/certs"
 ALLOWLIST_FILE="$CONFIG_DIR/allowlist.txt"
 SECRETS_FILE="$CONFIG_DIR/secrets.env"
