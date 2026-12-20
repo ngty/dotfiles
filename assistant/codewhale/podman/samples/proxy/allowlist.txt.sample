@@ -16,7 +16,16 @@ generativelanguage.googleapis.com
 # CodeWhale model catalog (read-only GET; no credential injected).
 models.dev
 
-# Optional package registries & git hosts (uncomment if needed):
+# Git hosts and container registries (read-only GET/HEAD/OPTIONS only;
+# Authorization is stripped, so this is for fetching source/archives, not
+# authenticated git push/clone over smart-HTTP). Treat fetched content as
+# untrusted user content.
+github.com
+*.github.com
+*.githubusercontent.com
+ghcr.io
+
+# Optional package registries (uncomment if needed):
 # pypi.org
 # files.pythonhosted.org
 # registry.npmjs.org
@@ -25,5 +34,3 @@ models.dev
 # static.crates.io
 # proxy.golang.org
 # sum.golang.org
-# github.com
-# *.githubusercontent.com
