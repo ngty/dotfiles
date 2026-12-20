@@ -13,18 +13,19 @@ set -uo pipefail
 
 T="$(cd "$(dirname "$0")" && pwd -P)"
 ROOT="$(dirname "$T")"
-BIN="$T/.tmp/bin"
-HOME_T="$T/.tmp/home"
-LOG="$T/.tmp/calls.log"
-STATE="$T/.tmp/proxy.state"
+SCRATCH="$ROOT/.tmp/launcher-test"
+BIN="$SCRATCH/bin"
+HOME_T="$SCRATCH/home"
+LOG="$SCRATCH/calls.log"
+STATE="$SCRATCH/proxy.state"
 PASS=0
 FAIL=0
 
-rm -rf "$T/.tmp"
-mkdir -p "$BIN" "$T/.tmp/local/podman" "$T/.tmp/local/proxy/certs" \
+rm -rf "$SCRATCH"
+mkdir -p "$BIN" "$SCRATCH/local/podman" "$SCRATCH/local/proxy/certs" \
          "$HOME_T/.config/codewhale" "$HOME_T/.config/codewhale/skills"
-ln -s "$T/.tmp/local/podman" "$HOME_T/.config/codewhale/podman"
-ln -s "$T/.tmp/local/proxy" "$HOME_T/.config/codewhale/proxy"
+ln -s "$SCRATCH/local/podman" "$HOME_T/.config/codewhale/podman"
+ln -s "$SCRATCH/local/proxy" "$HOME_T/.config/codewhale/proxy"
 
 # --- fake podman -----------------------------------------------------------
 cat >"$BIN/podman" <<EOF
@@ -62,7 +63,7 @@ printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
 printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
 chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 
-project="$T/.tmp/proj"
+project="$SCRATCH/proj"
 mkdir -p "$project/sub/.git" "$project/other" "$project/.env" 2>/dev/null || true
 rm -rf "$project/.env"
 mkdir -p "$project/sub/.git"
@@ -309,7 +310,7 @@ else
 fi
 
 # --- entrypoint dispatcher --------------------------------------------------
-DISP="$T/.tmp/dispatch"
+DISP="$SCRATCH/dispatch"
 mkdir -p "$DISP"
 cp "$ROOT/../common/docker/entrypoint.sh" "$DISP/entrypoint.sh"
 printf '#!/bin/sh\necho docker "$@"\n' >"$DISP/entrypoint-docker.sh"

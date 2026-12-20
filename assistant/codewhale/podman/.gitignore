@@ -5,7 +5,9 @@
 out/
 sessions/
 *.log
-test/.tmp/
+# Scratch trees for test/preflight-test.sh and test/launcher-test.sh
+# (.tmp, plus stray .tmp2/.tmpN from older runs)
+.tmp*/
 
 # Never commit real credentials.
 secrets.env

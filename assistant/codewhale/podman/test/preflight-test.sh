@@ -6,16 +6,17 @@ set -uo pipefail
 
 T="$(cd "$(dirname "$0")" && pwd -P)"
 ROOT="$(dirname "$T")"
-BIN="$T/.tmp2/bin"
-HOME_T="$T/.tmp2/home"
+SCRATCH="$ROOT/.tmp/preflight-test"
+BIN="$SCRATCH/bin"
+HOME_T="$SCRATCH/home"
 PASS=0
 FAIL=0
 
-rm -rf "$T/.tmp2"
-mkdir -p "$BIN" "$T/.tmp2/local/podman" "$T/.tmp2/local/proxy/certs" \
+rm -rf "$SCRATCH"
+mkdir -p "$BIN" "$SCRATCH/local/podman" "$SCRATCH/local/proxy/certs" \
     "$HOME_T/.config/codewhale"
-ln -s "$T/.tmp2/local/podman" "$HOME_T/.config/codewhale/podman"
-ln -s "$T/.tmp2/local/proxy" "$HOME_T/.config/codewhale/proxy"
+ln -s "$SCRATCH/local/podman" "$HOME_T/.config/codewhale/podman"
+ln -s "$SCRATCH/local/proxy" "$HOME_T/.config/codewhale/proxy"
 
 # Toggles: PODMAN_INTERNAL=false exposes a network with a gateway.
 cat >"$BIN/podman" <<'EOF'
