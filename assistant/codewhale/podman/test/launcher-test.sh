@@ -64,7 +64,9 @@ printf 'DEEPSEEK_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.en
 chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 
 project="$SCRATCH/proj"
-mkdir -p "$project/sub/.git" "$project/other" "$project/.env" 2>/dev/null || true
+mkdir -p "$project/sub/.git" "$project/other" "$project/.env" "$project/local/proxy" \
+    "$project/local/podman" "$project/local/backup/skills/x/.git" \
+    "$project/sub/local/proxy" "$project/nested/deep/local/x/.git" 2>/dev/null || true
 rm -rf "$project/.env"
 mkdir -p "$project/sub/.git"
 printf 'SECRET=1\n' >"$project/.env"
@@ -72,6 +74,10 @@ printf 'SECRET=1\n' >"$project/.env.example"
 printf 'gitdir: ../.git/worktrees/x\n' >"$project/sub/.git-file"
 mkdir -p "$project/wt"
 printf 'gitdir: ../.git/worktrees/wt\n' >"$project/wt/.git"
+printf 'DEEPSEEK_API_KEY=sk-test\n' >"$project/local/proxy/secrets.env"
+printf 'export CODEWHALE_VERSION="0.10.4"\n' >"$project/local/podman/env-10"
+printf 'DEEPSEEK_API_KEY=sk-test\n' >"$project/sub/local/proxy/secrets.env"
+printf 'SECRET=1\n' >"$project/nested/deep/local/.env"
 
 run() { # run <label> <want-rc> <must-contain|-> <must-not-contain|-> -- cmd...
     local label="$1" want_rc="$2" want="$3" avoid="$4"
@@ -133,6 +139,33 @@ run "git dir pinned read-only" 0 "sub/.git:/workspace/sub/.git:ro,Z" "-" -- \
 
 run "worktree .git file pinned read-only" 0 "wt/.git:/workspace/wt/.git:ro,Z" "-" -- \
     "$ROOT/scripts/codewhale" 10 -- true
+
+run "workspace local/ hidden with a read-only tmpfs" 0 \
+    "--tmpfs /workspace/local:ro," "-" -- \
+    "$ROOT/scripts/codewhale" 10 -- true
+
+run "hidden local/ is not masked file-by-file or submounted" 0 "-" \
+    "/workspace/local/" -- "$ROOT/scripts/codewhale" 10 -- true
+
+run "no local/ mask when the workspace has no local tree" 0 "-" \
+    "--tmpfs /workspace/local" -- "$ROOT/scripts/codewhale" 10 "$project/other" -- true
+
+run "nested local/ hidden with a read-only tmpfs" 0 \
+    "--tmpfs /workspace/sub/local:ro," "-" -- \
+    "$ROOT/scripts/codewhale" 10 -- true
+
+run "deeply nested local/ hidden with a read-only tmpfs" 0 \
+    "--tmpfs /workspace/nested/deep/local:ro," "-" -- \
+    "$ROOT/scripts/codewhale" 10 -- true
+
+run "nested local/ is not submounted or file-masked" 0 "-" \
+    "/workspace/sub/local/" -- "$ROOT/scripts/codewhale" 10 -- true
+
+run ".git inside a nested local/ is not pinned" 0 "-" \
+    "nested/deep/local/x/.git" -- "$ROOT/scripts/codewhale" 10 -- true
+
+run ".env inside a nested local/ is not masked separately" 0 "-" \
+    "/workspace/nested/deep/local/.env" -- "$ROOT/scripts/codewhale" 10 -- true
 
 run ".env masked with /dev/null" 0 "/dev/null:/workspace/.env:ro" "-" -- \
     "$ROOT/scripts/codewhale" 10 -- true
