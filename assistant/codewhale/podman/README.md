@@ -142,9 +142,10 @@ injects the real credential only for configured provider API routes and strips
 | Behaviour | Detail |
 | :--- | :--- |
 | Version pinning | `env-<line>` profiles; image is `local/codewhale:v<version>-hardened`, not `:latest`. Upstream base registry derived from the version (hmbown for 0.8/0.9, codewhale-hq for 0.10+) |
-| Workspace guard | Refuses `/`, `/etc`, `/usr`, `/var`, `/boot`, `/root`, `$HOME`, **and any ancestor of `$HOME`** — v3 only refused an exact match |
+| Workspace guard | Refuses `/`, `/etc`, `/usr`, `/var`, `/boot`, `/root`, `$HOME`, **and any ancestor of `$HOME`**, paths with `:`, and any workspace that is or sits inside a `local/` tree — v3 only refused an exact match |
 | Git discovery | Unbounded depth and worktree `.git` *files*, not `-maxdepth 4 -type d` |
-| Host config hidden | Every workspace directory named `local` (case-insensitive; proxy secrets, allowlist, launcher env profiles) is masked behind an empty read-only tmpfs; no `.git` or `.env*` mount is emitted beneath any of them |
+| Host config hidden | Every workspace directory named `local` (case-insensitive; proxy secrets, allowlist, launcher env profiles) is masked behind an empty read-only tmpfs; no `.git` or `.env*` mount is emitted beneath any of them. A symlink named `local` fails closed |
+| `.env*` hidden | Active `.env*` files are masked with `/dev/null` (templates stay readable), discovered at unbounded depth and case-insensitively, like `local/` |
 | Limits | Tunable (`CODEWHALE_MEMORY`, `CODEWHALE_PIDS`, `CODEWHALE_TMPFS_SIZE`) |
 | Workspace path | Optional path before `--` (or a leading existing directory): `codewhale 10 /path -- bash` |
 | Providers | `/provider` switching (deepseek, openai, anthropic, google) via proxy-injected keys; placeholders only in the agent |

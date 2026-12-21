@@ -67,7 +67,7 @@ project="$SCRATCH/proj"
 mkdir -p "$project/sub/.git" "$project/other" "$project/.env" "$project/local/proxy" \
     "$project/local/podman" "$project/local/backup/skills/x/.git" \
     "$project/sub/local/proxy" "$project/nested/deep/local/x/.git" \
-    "$project/case/Local/proxy" 2>/dev/null || true
+    "$project/case/Local/proxy" "$project/a/b/c/d/e" "$project/mixed" 2>/dev/null || true
 rm -rf "$project/.env"
 mkdir -p "$project/sub/.git"
 printf 'SECRET=1\n' >"$project/.env"
@@ -80,6 +80,18 @@ printf 'export CODEWHALE_VERSION="0.10.4"\n' >"$project/local/podman/env-10"
 printf 'DEEPSEEK_API_KEY=sk-test\n' >"$project/sub/local/proxy/secrets.env"
 printf 'SECRET=1\n' >"$project/nested/deep/local/.env"
 printf 'SECRET=1\n' >"$project/case/Local/proxy/secrets.env"
+printf 'SECRET=1\n' >"$project/a/b/c/d/e/.env"
+printf 'SECRET=1\n' >"$project/mixed/.ENV"
+
+# Guard fixtures: workspace named local, workspace inside local/, colon path,
+# and a symlink named local.
+guard="$SCRATCH/guard"
+ws_local="$guard/Local"
+ws_inside="$guard/outer/local/project"
+ws_colon="$guard/co:lon"
+ws_symlink="$guard/symlinked"
+mkdir -p "$ws_local" "$ws_inside" "$ws_colon" "$ws_symlink/real" 2>/dev/null || true
+ln -sfn real "$ws_symlink/local"
 
 run() { # run <label> <want-rc> <must-contain|-> <must-not-contain|-> -- cmd...
     local label="$1" want_rc="$2" want="$3" avoid="$4"
@@ -179,6 +191,14 @@ run ".env inside a nested local/ is not masked separately" 0 "-" \
 run ".env masked with /dev/null" 0 "/dev/null:/workspace/.env:ro" "-" -- \
     "$ROOT/scripts/codewhale" 10 -- true
 
+run ".env at depth 5+ masked with /dev/null" 0 \
+    "/dev/null:/workspace/a/b/c/d/e/.env:ro" "-" -- \
+    "$ROOT/scripts/codewhale" 10 -- true
+
+run "case-insensitive .ENV masked with /dev/null" 0 \
+    "/dev/null:/workspace/mixed/.ENV:ro" "-" -- \
+    "$ROOT/scripts/codewhale" 10 -- true
+
 run ".env.example left readable" 0 "-" "/dev/null:/workspace/.env.example" -- \
     "$ROOT/scripts/codewhale" 10 -- true
 
@@ -195,6 +215,18 @@ run "refuses \$HOME as workspace" 1 "refusing to use" "-" -- \
 
 run "refuses ancestor of \$HOME" 1 "refusing to use" "-" -- \
     bash -c 'cd "$(dirname "$HOME")" && exec "'"$ROOT"'/scripts/codewhale" 10 -- true'
+
+run "refuses a workspace named local" 1 "local/ host-config tree" "-" -- \
+    "$ROOT/scripts/codewhale" 10 "$ws_local" -- true
+
+run "refuses a workspace inside a local/ tree" 1 "local/ host-config tree" "-" -- \
+    "$ROOT/scripts/codewhale" 10 "$ws_inside" -- true
+
+run "refuses a workspace path containing a colon" 1 "colon breaks the podman mount spec" "-" -- \
+    "$ROOT/scripts/codewhale" 10 "$ws_colon" -- true
+
+run "refuses a symlink named local" 1 "symlinked local/ entry" "-" -- \
+    "$ROOT/scripts/codewhale" 10 "$ws_symlink" -- true
 
 run "warns below the vulnerability floor" 0 "below CODEWHALE_VULN_FLOOR" "-" -- \
     "$ROOT/scripts/codewhale" 8 -- true
