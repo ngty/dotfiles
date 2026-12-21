@@ -201,15 +201,16 @@ fi
 extra_mounts=()
 GIT_COUNT=0
 
-# Directories named local/ anywhere in the workspace are host-side deployment
-# config (proxy secrets, allowlist, env profiles sourced by the launcher), not
+# Directories named local/ (case-insensitive) anywhere in the workspace are
+# host-side deployment config (proxy secrets, allowlist, env profiles sourced
+# by the launcher), not
 # project code. Hide every such tree from the container so the agent cannot
 # read the real key or rewrite host-executed config, and keep the .git/.env*
 # scans out of them so nothing inside is mounted separately.
 LOCAL_DIRS=()
 while IFS= read -r -d '' localdir; do
     LOCAL_DIRS+=("$localdir")
-done < <(find "$TARGET_DIR" -type d -name local -prune -print0 2>/dev/null)
+done < <(find "$TARGET_DIR" -type d -iname local -prune -print0 2>/dev/null)
 
 LOCAL_PRUNE=()
 if [ "${#LOCAL_DIRS[@]}" -gt 0 ]; then
@@ -247,6 +248,10 @@ done < <(find "$TARGET_DIR" -maxdepth 4 "${LOCAL_PRUNE[@]}" -name '.env*' -type 
 
 # 5a. Hide each local/ tree behind an empty read-only tmpfs. Submounts inside
 #     them were pruned above so they cannot re-expose paths under them.
+#     notmpcopyup is required: Podman's default tmpcopyup copies the host tree
+#     into the tmpfs (readable inside the container, or ENOSPC if larger than
+#     size=) before mounting it, which defeats the mask. With notmpcopyup the
+#     tmpfs stays empty and the original contents are never exposed.
 for localdir in "${LOCAL_DIRS[@]}"; do
     rel_path="${localdir#"$TARGET_DIR"/}"
     case "$localdir" in
@@ -255,7 +260,7 @@ for localdir in "${LOCAL_DIRS[@]}"; do
             continue
             ;;
     esac
-    extra_mounts+=(--tmpfs "/workspace/${rel_path}:ro,size=1m")
+    extra_mounts+=(--tmpfs "/workspace/${rel_path}:ro,notmpcopyup,size=1m")
     echo "ℹ  hiding /workspace/${rel_path} (host deployment config)" >&2
 done
 

@@ -88,7 +88,8 @@ is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
   ancestors — otherwise `~/.ssh` and `~/.config/codewhale/proxy/secrets.env`
   become writable from inside.
 - **Every workspace `local/` directory is host config, not project code.** A
-  directory named `local` at any depth (root or nested) always holds sensitive
+  directory named `local` (case-insensitive) at any depth (root or nested)
+  always holds sensitive
   host-side state: proxy secrets, allowlist, launcher-sourced env profiles. The
   launcher masks each one behind an empty read-only tmpfs and prunes it from the
   `.git` and `.env*` scans, so nothing inside is mounted separately. Do not

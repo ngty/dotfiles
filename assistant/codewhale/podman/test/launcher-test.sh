@@ -66,7 +66,8 @@ chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 project="$SCRATCH/proj"
 mkdir -p "$project/sub/.git" "$project/other" "$project/.env" "$project/local/proxy" \
     "$project/local/podman" "$project/local/backup/skills/x/.git" \
-    "$project/sub/local/proxy" "$project/nested/deep/local/x/.git" 2>/dev/null || true
+    "$project/sub/local/proxy" "$project/nested/deep/local/x/.git" \
+    "$project/case/Local/proxy" 2>/dev/null || true
 rm -rf "$project/.env"
 mkdir -p "$project/sub/.git"
 printf 'SECRET=1\n' >"$project/.env"
@@ -78,6 +79,7 @@ printf 'DEEPSEEK_API_KEY=sk-test\n' >"$project/local/proxy/secrets.env"
 printf 'export CODEWHALE_VERSION="0.10.4"\n' >"$project/local/podman/env-10"
 printf 'DEEPSEEK_API_KEY=sk-test\n' >"$project/sub/local/proxy/secrets.env"
 printf 'SECRET=1\n' >"$project/nested/deep/local/.env"
+printf 'SECRET=1\n' >"$project/case/Local/proxy/secrets.env"
 
 run() { # run <label> <want-rc> <must-contain|-> <must-not-contain|-> -- cmd...
     local label="$1" want_rc="$2" want="$3" avoid="$4"
@@ -141,7 +143,7 @@ run "worktree .git file pinned read-only" 0 "wt/.git:/workspace/wt/.git:ro,Z" "-
     "$ROOT/scripts/codewhale" 10 -- true
 
 run "workspace local/ hidden with a read-only tmpfs" 0 \
-    "--tmpfs /workspace/local:ro," "-" -- \
+    "--tmpfs /workspace/local:ro,notmpcopyup,size=1m" "-" -- \
     "$ROOT/scripts/codewhale" 10 -- true
 
 run "hidden local/ is not masked file-by-file or submounted" 0 "-" \
@@ -151,12 +153,19 @@ run "no local/ mask when the workspace has no local tree" 0 "-" \
     "--tmpfs /workspace/local" -- "$ROOT/scripts/codewhale" 10 "$project/other" -- true
 
 run "nested local/ hidden with a read-only tmpfs" 0 \
-    "--tmpfs /workspace/sub/local:ro," "-" -- \
+    "--tmpfs /workspace/sub/local:ro,notmpcopyup,size=1m" "-" -- \
     "$ROOT/scripts/codewhale" 10 -- true
 
 run "deeply nested local/ hidden with a read-only tmpfs" 0 \
-    "--tmpfs /workspace/nested/deep/local:ro," "-" -- \
+    "--tmpfs /workspace/nested/deep/local:ro,notmpcopyup,size=1m" "-" -- \
     "$ROOT/scripts/codewhale" 10 -- true
+
+run "case-insensitive Local/ hidden with a read-only tmpfs" 0 \
+    "--tmpfs /workspace/case/Local:ro,notmpcopyup,size=1m" "-" -- \
+    "$ROOT/scripts/codewhale" 10 -- true
+
+run "case-insensitive Local/ is not masked file-by-file or submounted" 0 "-" \
+    "/workspace/case/Local/" -- "$ROOT/scripts/codewhale" 10 -- true
 
 run "nested local/ is not submounted or file-masked" 0 "-" \
     "/workspace/sub/local/" -- "$ROOT/scripts/codewhale" 10 -- true
