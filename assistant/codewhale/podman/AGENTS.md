@@ -28,7 +28,8 @@ is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
   image has no `git` binary yet, so `git` commands fail with `not found` for now.
   Leave changes in the working tree and tell the user to commit from the host.
   The read-only pin holds regardless.
-- **`.env*` is masked** with `/dev/null`. `.env.example`, `.env.sample` and
+- **`.env*` is masked** with `/dev/null`, discovered at unbounded depth and
+  case-insensitively (like `local/`). `.env.example`, `.env.sample` and
   `.env.template` stay readable. Never try to read or write a real `.env`; tell
   the user to edit it on the host.
 
@@ -86,14 +87,17 @@ is still applied at run time, so nothing in this tree needs `NET_ADMIN` or
   providers; do not "helpfully" forward a real key.
 - **The workspace guard is load-bearing.** It must keep refusing `$HOME` and its
   ancestors — otherwise `~/.ssh` and `~/.config/codewhale/proxy/secrets.env`
-  become writable from inside.
+  become writable from inside. It also fails closed on a workspace path with a
+  `:`, on any workspace that is or sits inside a `local/` tree, and on a symlink
+  named `local` (the mask only hides real directories).
 - **Every workspace `local/` directory is host config, not project code.** A
   directory named `local` (case-insensitive) at any depth (root or nested)
-  always holds sensitive
-  host-side state: proxy secrets, allowlist, launcher-sourced env profiles. The
-  launcher masks each one behind an empty read-only tmpfs and prunes it from the
-  `.git` and `.env*` scans, so nothing inside is mounted separately. Do not
-  weaken this mask or expose `local/` paths to the container.
+  always holds sensitive host-side state: proxy secrets, allowlist,
+  launcher-sourced env profiles. The launcher masks each one behind an empty
+  read-only tmpfs with `notmpcopyup` (without it Podman copies the tree into the
+  container) and prunes it from the `.git` and `.env*` scans, so nothing inside
+  is mounted separately. Do not weaken this mask or expose `local/` paths to the
+  container.
 - **Keep `.git` discovery unbounded.** A depth limit silently un-protects deeper
   vendored repos.
 - **Shell strictness**: scripts are `#!/usr/bin/env bash` with

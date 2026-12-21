@@ -11,3 +11,8 @@ sessions/
 
 # Never commit real credentials.
 secrets.env
+
+# Security audit: keep out of public history until P0/P1 findings are fixed
+# (or publish a sanitized summary instead). Remove this entry only after the
+# remaining open findings are closed.
+AUDIT.md
