@@ -319,6 +319,11 @@ if proxy_secret_has GEMINI_API_KEY || proxy_secret_has GOOGLE_API_KEY; then
     PROVIDER_ENV+=(-e "GEMINI_API_KEY=${PROXY_PLACEHOLDER}")
     PROVIDER_NAMES+=(google)
 fi
+if proxy_secret_has AZURE_DEVOPS_PAT; then
+    PROVIDER_ENV+=(-e "AZURE_DEVOPS_PAT=${PROXY_PLACEHOLDER}" \
+        -e "AZURE_DEVOPS_EXT_PAT=${PROXY_PLACEHOLDER}")
+    PROVIDER_NAMES+=(azure-devops)
+fi
 echo "ℹ  proxy-injected providers: ${PROVIDER_NAMES[*]}" >&2
 
 # Base URLs and model pins are non-secret config from the base env. Forward

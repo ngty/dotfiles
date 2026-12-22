@@ -7,6 +7,7 @@ injection and policy decisions. No daemon or network is required.
     python3 test/addon-test.py /path/to/addon.py
 """
 import importlib.util
+import base64
 import os
 import sys
 import tempfile
@@ -101,6 +102,9 @@ def main():
                     "dashscope-intl.aliyuncs.com",
                     "generativelanguage.googleapis.com",
                     "registry.example.com",
+                    "dev.azure.com",
+                    "*.dev.azure.com",
+                    "*.visualstudio.com",
                 ]
             )
             + "\n"
@@ -112,6 +116,7 @@ def main():
                     "DEEPSEEK_API_KEY=sk-deep",
                     "DASHSCOPE_API_KEY=sk-dash",
                     "GEMINI_API_KEY=sk-gem",
+                    "AZURE_DEVOPS_PAT=pat-ado",
                 ]
             )
             + "\n"
@@ -160,6 +165,40 @@ def main():
     # Non-allowlisted host is refused.
     flow = call(Flow("https://blocked.example/foo"))
     assert flow.response is not None and flow.response.code == 403, flow.response
+
+    # Azure DevOps: the PAT replaces the placeholder as Basic auth (empty user)
+    # and writes are allowed on exact and wildcard hosts.
+    ado_basic = "Basic " + base64.b64encode(b":pat-ado").decode("ascii")
+    for url, method in (
+        ("https://dev.azure.com/org/proj/_apis/wit/workitems/1", "GET"),
+        ("https://dev.azure.com/org/proj/_apis/wit/workitems/$Task", "POST"),
+        ("https://vsrm.dev.azure.com/org/proj/_apis/release/definitions", "PUT"),
+        ("https://extmgmt.dev.azure.com/org/_apis/management/marketingmaterials", "PATCH"),
+        ("https://org.visualstudio.com/proj/_apis/git/repositories/r", "DELETE"),
+    ):
+        flow = call(Flow(url, method=method, headers={"Authorization": "Basic placeholder"}))
+        assert flow.response is None, flow.response
+        assert flow.request.headers["Authorization"] == ado_basic, flow.request.headers
+
+    # Azure DevOps with no PAT falls back to the non-LLM read-only policy.
+    with open(addon.SECRETS_PATH, "w", encoding="utf-8") as f:
+        f.write("DEEPSEEK_API_KEY=sk-deep\n")
+    flow = call(Flow("https://dev.azure.com/org/proj", method="GET",
+                     headers={"Authorization": "Basic placeholder"}))
+    assert flow.response is None
+    assert "Authorization" not in flow.request.headers, flow.request.headers
+    flow = call(Flow("https://dev.azure.com/org/proj", method="POST"))
+    assert flow.response is not None and flow.response.code == 405, flow.response
+    # Lookalike hosts that only end with the suffix as a label are not ADO.
+    flow = call(Flow("https://notdev.azure.com/org/proj", method="GET"))
+    assert flow.response is not None and flow.response.code == 403, flow.response
+    with open(addon.SECRETS_PATH, "w", encoding="utf-8") as f:
+        f.write(
+            "DEEPSEEK_API_KEY=sk-deep\n"
+            "DASHSCOPE_API_KEY=sk-dash\n"
+            "GEMINI_API_KEY=sk-gem\n"
+            "AZURE_DEVOPS_PAT=pat-ado\n"
+        )
 
     # Non-LLM allowlisted host: Authorization is stripped, writes are refused.
     flow = call(Flow("https://registry.example.com/pkg", method="GET",

@@ -188,6 +188,19 @@ it picks up the new routes. A real LLM call through each route is still
 untested on this host — run `preflight.sh --full` and a `/provider` switch after
 deployment.
 
+### Azure DevOps PAT
+
+Set `AZURE_DEVOPS_PAT` in `~/.config/codewhale/proxy/secrets.env` to let the
+proxy inject it as HTTP Basic auth (empty username) on `dev.azure.com`,
+`*.dev.azure.com` and `*.visualstudio.com`. With the PAT configured, all HTTP
+methods are allowed on those hosts so work items, PRs, pipelines and git push
+work; the PAT's own scopes remain the limit on what it can do. Without the PAT,
+those hosts stay in the read-only policy (GET/HEAD/OPTIONS, Authorization
+stripped, writes 405). The launcher forwards placeholder values for
+`AZURE_DEVOPS_PAT` and `AZURE_DEVOPS_EXT_PAT` so `az devops` / `git` in the
+container see a dummy credential. The three hosts must also be in
+`allowlist.txt` (`samples/proxy/allowlist.txt.sample` already includes them).
+
 ## Tests
 
 ```sh

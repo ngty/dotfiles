@@ -54,6 +54,8 @@ DEEPSEEK_API_KEY=$api_key
 # DASHSCOPE_API_KEY=
 # GEMINI_API_KEY=
 # GOOGLE_API_KEY=
+# Optional Azure DevOps PAT (read/write on dev.azure.com and *.visualstudio.com):
+# AZURE_DEVOPS_PAT=
 EOF
     unset api_key
     chmod 600 "$SECRETS_FILE"
@@ -67,6 +69,7 @@ EOF
 # `ensure` can compare hashes to decide whether a running proxy is stale.
 render_addon() {
   cat << 'EOF' > "$1"
+import base64
 import fnmatch
 import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -89,6 +92,12 @@ PROVIDER_ROUTES = (
     ("generativelanguage.googleapis.com", "/v1beta/openai", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "Authorization", "bearer"),
     ("generativelanguage.googleapis.com", "", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "x-goog-api-key", "raw"),
 )
+
+# Azure DevOps PAT route: exact or subdomain hosts. The PAT is injected as HTTP
+# Basic auth (empty username) and all methods are allowed so work items, PRs,
+# pipelines and git push can be used. Scope is capped only by the PAT itself.
+AZURE_DEVOPS_HOSTS = ("dev.azure.com",)
+AZURE_DEVOPS_SUFFIXES = (".dev.azure.com", ".visualstudio.com")
 
 
 def load_allowlist():
@@ -145,6 +154,17 @@ def match_provider(host: str, path: str):
     return None
 
 
+def is_azure_devops_host(host: str) -> bool:
+    if host in AZURE_DEVOPS_HOSTS:
+        return True
+    return any(host.endswith(suffix) and len(host) > len(suffix) for suffix in AZURE_DEVOPS_SUFFIXES)
+
+
+def inject_basic_pat(flow: http.HTTPFlow, pat: str) -> None:
+    token = base64.b64encode(f":{pat}".encode("utf-8")).decode("ascii")
+    flow.request.headers["Authorization"] = f"Basic {token}"
+
+
 def inject_credential(flow: http.HTTPFlow, header: str, scheme: str, real_key: str) -> None:
     if scheme == "bearer":
         flow.request.headers[header] = f"Bearer {real_key}"
@@ -198,7 +218,16 @@ def request(flow: http.HTTPFlow) -> None:
             rewrite_query_key(flow, real_key)
         return
 
-    # 3. Non-LLM allowlisted domains: strip any Authorization headers & block write methods (POST/PUT/PATCH/DELETE)
+    # 3. Azure DevOps route: when a PAT is configured, inject it as Basic auth
+    #    and allow all methods so work items, PRs, pipelines and git push work.
+    #    Without a PAT, fall through to the read-only non-LLM policy below.
+    if is_azure_devops_host(host):
+        pat = load_secret("AZURE_DEVOPS_PAT")
+        if pat:
+            inject_basic_pat(flow, pat)
+            return
+
+    # 4. Non-LLM allowlisted domains: strip any Authorization headers & block write methods (POST/PUT/PATCH/DELETE)
     if "Authorization" in flow.request.headers:
         del flow.request.headers["Authorization"]
 

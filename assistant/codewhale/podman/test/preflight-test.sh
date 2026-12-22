@@ -79,6 +79,13 @@ printf 'GEMINI_API_KEY=sk-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
 printf 'generativelanguage.googleapis.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
 check "configured Gemini key accepts its host" "allowlist names generativelanguage.googleapis.com"
 
+printf 'DEEPSEEK_API_KEY=sk-test\nAZURE_DEVOPS_PAT=pat-test\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
+check "configured Azure DevOps PAT requires its host" "does not contain dev.azure.com"
+
+printf 'api.deepseek.com\ndev.azure.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
+check "configured Azure DevOps PAT accepts its host" "allowlist names Azure DevOps"
+
 printf '# no provider keys\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
 chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 check "no configured provider key is rejected" "no provider API key is populated"

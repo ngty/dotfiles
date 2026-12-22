@@ -233,6 +233,15 @@ if secret_has GEMINI_API_KEY || secret_has GOOGLE_API_KEY; then
     fi
 fi
 
+if secret_has AZURE_DEVOPS_PAT; then
+    pass "AZURE_DEVOPS_PAT is populated in secrets.env"
+    if allowlist_has dev.azure.com || allowlist_has '*.dev.azure.com'; then
+        pass "allowlist names Azure DevOps"
+    else
+        fail "allowlist does not contain dev.azure.com" "the agent has no route to Azure DevOps"
+    fi
+fi
+
 if [ "$PROVIDERS" -eq 0 ] && [ -f "$SECRETS" ]; then
     fail "no provider API key is populated in secrets.env" \
         "set at least one of DEEPSEEK_API_KEY, DASHSCOPE_API_KEY, GEMINI_API_KEY"

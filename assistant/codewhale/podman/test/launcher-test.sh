@@ -371,6 +371,21 @@ run "generated addon maps every provider route" 0 "-" "-" -- \
              grep -q DASHSCOPE_API_KEY "$f" && \
              grep -q GEMINI_API_KEY "$f"'
 
+run "generated addon maps the Azure DevOps PAT route" 0 "-" "-" -- \
+    bash -c 'f="$HOME/.config/codewhale/proxy/addon.py"; \
+             grep -q dev.azure.com "$f" && \
+             grep -q visualstudio.com "$f" && \
+             grep -q AZURE_DEVOPS_PAT "$f"'
+
+run "Azure DevOps PAT placeholders are forwarded" 0 "-" "-" -- \
+    bash -c 'f="$HOME/.config/codewhale/proxy/secrets.env"; cp "$f" "$f.bak"; \
+             printf "AZURE_DEVOPS_PAT=test\n" >> "$f"; \
+             "'"$ROOT"'/scripts/codewhale" 10 -- true; rc=$?; \
+             mv "$f.bak" "$f"; \
+             [ "$rc" -eq 0 ] && \
+             grep -qF -- "-e AZURE_DEVOPS_PAT=" '"$LOG"' && \
+             grep -qF -- "-e AZURE_DEVOPS_EXT_PAT=" '"$LOG"''
+
 run "optional quadlet units ship under samples/quadlet" 0 "-" "-" -- \
     bash -c 'test -f "'"$ROOT"'/samples/quadlet/codewhale-proxy.container" && \
              test -f "'"$ROOT"'/samples/quadlet/codewhale-isolated-net.network" && \

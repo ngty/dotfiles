@@ -8,6 +8,8 @@
 #   matching injected credential for their route.
 # - All other allowlisted domains are restricted to read-only GET/HEAD/OPTIONS
 #   requests with Authorization headers stripped to prevent data exfiltration.
+# - Azure DevOps hosts are the exception when AZURE_DEVOPS_PAT is configured:
+#   the proxy injects the PAT as Basic auth and allows all HTTP methods.
 
 api.deepseek.com
 dashscope-intl.aliyuncs.com
@@ -24,6 +26,14 @@ github.com
 *.github.com
 *.githubusercontent.com
 ghcr.io
+
+# Azure DevOps. With AZURE_DEVOPS_PAT set in secrets.env the proxy injects the
+# PAT as Basic auth and allows GET/POST/PUT/PATCH/DELETE on these hosts, so work
+# items, PRs, pipelines and git push work. Without the PAT, only public
+# projects/feeds are readable and writes return 405.
+dev.azure.com
+*.dev.azure.com
+*.visualstudio.com
 
 # Optional package registries (uncomment if needed):
 # pypi.org
