@@ -250,6 +250,12 @@ run "proxy seeds allowlist and resolv.conf from samples" 0 "Created" "-" -- \
              test -f "$HOME/.config/codewhale/proxy/allowlist.txt" && \
              test -f "$HOME/.config/codewhale/proxy/resolv.conf"; exit $rc'
 
+run "sample allowlist covers pip and PowerShell module installs" 0 "-" "-" -- \
+    bash -c 'f="'"$ROOT"'/samples/proxy/allowlist.txt.sample"; \
+             for h in pypi.org files.pythonhosted.org www.powershellgallery.com www.nuget.org; do \
+                 grep -qxF -- "$h" "$f" || { echo "missing $h"; exit 1; }; \
+             done'
+
 run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/etc/resolv.conf" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 

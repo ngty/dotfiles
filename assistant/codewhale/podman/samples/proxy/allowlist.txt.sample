@@ -35,9 +35,33 @@ dev.azure.com
 *.dev.azure.com
 *.visualstudio.com
 
+# Package registries (read-only GET/HEAD/OPTIONS; installs use GET, uploads
+# return 405). Treat fetched content as untrusted user content.
+# Python (pip install): index + wheel/sdist downloads.
+pypi.org
+files.pythonhosted.org
+# test.pypi.org
+# test-files.pythonhosted.org
+
+# PowerShell: PowerShell Gallery (Install-PSResource / Install-Module) and the
+# one-time NuGet provider bootstrap that PowerShellGet still uses on a fresh
+# machine (aka.ms/go.microsoft.com fwlink redirects to dist.nuget.org or
+# oneget.org, which then queries www.nuget.org).
+www.powershellgallery.com
+*.powershellgallery.com
+www.nuget.org
+api.nuget.org
+dist.nuget.org
+oneget.org
+aka.ms
+go.microsoft.com
+# Installing the pwsh runtime itself (deb/rpm repo or release tarball):
+packages.microsoft.com
+# PowerShell Gallery downloads can redirect to its CDN; uncomment if a
+# module download is refused after the gallery host itself is allowed.
+# psg-prod-eastus.azureedge.net
+
 # Optional package registries (uncomment if needed):
-# pypi.org
-# files.pythonhosted.org
 # registry.npmjs.org
 # registry.yarnpkg.com
 # crates.io
