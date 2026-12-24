@@ -35,7 +35,10 @@ case "\$*" in
     info*) exit 0 ;;
     "inspect -f {{.State.Running}} "*)
         if [ -f '$STATE' ]; then printf 'true\n'; else printf '%s\n' "\${FAKE_PROXY_RUNNING:-true}"; fi ;;
-    "run "*) case "\$*" in *codewhale-egress-proxy*) : >'$STATE' ;; esac; exit 0 ;;
+    "run "*) case "\$*" in *codewhale-egress-proxy*)
+        : >'$STATE'
+        if [ "\${FAKE_LEAK_FD:-0}" = 1 ]; then sleep 5 </dev/null >/dev/null 2>&1 & fi
+    esac; exit 0 ;;
     "inspect -f {{.Range"*|inspect*) printf 'codewhale-isolated-net\n' ;;
     "image inspect "*) exit "\${FAKE_IMAGE_MISSING:-0}" ;;
     "network exists "*) exit 0 ;;
@@ -275,6 +278,19 @@ run "ensure restarts a running proxy when the addon drifted" 0 \
     "podman rm -f codewhale-egress-proxy" "-" -- \
     bash -c 'echo stale > "$HOME/.config/codewhale/proxy/.addon.sha256"; \
              exec "'"$ROOT"'/bin/codew-proxy" ensure'
+
+# Regression: `ensure` must not leak the flock fd to the long-lived podman
+# child (conmon). A stub podman that leaves a detached child holding inherited
+# fds must not leave .codew-proxy.lock held after ensure returns.
+if command -v flock >/dev/null 2>&1; then
+    run "ensure releases the proxy lock despite a long-lived podman child" 0 \
+        "lock free" "lock held" -- \
+        bash -c 'export FAKE_PROXY_RUNNING=false FAKE_LEAK_FD=1; \
+                 rm -f "'"$STATE"'"; \
+                 "'"$ROOT"'/bin/codew-proxy" ensure >/dev/null 2>&1 || exit 1; \
+                 flock -n "$HOME/.config/codewhale/proxy/.codew-proxy.lock" true \
+                     && echo "lock free" || { echo "lock held"; exit 1; }'
+fi
 
 printf '# note\nnameserver 9.9.9.9\nnameserver 8.8.8.8\n' >"$HOME_T/.config/codewhale/proxy/resolv.conf"
 run "proxy keeps an edited resolv.conf, first nameserver only" 0 "--dns 9.9.9.9 " "--dns 8.8.8.8" -- \

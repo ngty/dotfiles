@@ -392,8 +392,13 @@ case "${1:-start}" in
     if command -v flock >/dev/null 2>&1; then
       exec 9>"$LOCK_FILE"
       flock -w 30 9 || { echo "Error: timed out waiting for $LOCK_FILE" >&2; exit 1; }
+      # Run the body in a subshell with fd 9 closed so long-lived children
+      # (podman -> conmon -> container) do not inherit the lock fd and hold the
+      # flock forever. The parent shell keeps fd 9, so the lock stays held.
+      ( ensure_proxy ) 9>&-
+    else
+      ensure_proxy
     fi
-    ensure_proxy
     ;;
   stop)
     stop_proxy
