@@ -201,6 +201,18 @@ stripped, writes 405). The launcher forwards placeholder values for
 container see a dummy credential. The three hosts must also be in
 `allowlist.txt` (`samples/proxy/allowlist.txt.sample` already includes them).
 
+### Telemetry
+
+CodeWhale's first-party usage reporting POSTs to
+`https://telemetry.codewhale.net/v1/telemetry` when `telemetry = true` (the
+default). Add `telemetry.codewhale.net` to
+`~/.config/codewhale/proxy/allowlist.txt` (`samples/proxy/allowlist.txt.sample`
+already includes it) **and** keep the generated addon current: the addon pins
+POST to `/v1/telemetry` on that host with no credential injected and
+`Authorization` stripped; every other path there stays read-only. Without the
+addon change the request is 405; without the allowlist entry it is 403. To stop
+the traffic entirely instead, run `codewhale config set telemetry false`.
+
 ## Tests
 
 ```sh

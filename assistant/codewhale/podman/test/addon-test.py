@@ -105,6 +105,7 @@ def main():
                     "dev.azure.com",
                     "*.dev.azure.com",
                     "*.visualstudio.com",
+                    "telemetry.codewhale.net",
                 ]
             )
             + "\n"
@@ -206,6 +207,17 @@ def main():
     assert flow.response is None
     assert "Authorization" not in flow.request.headers, flow.request.headers
     flow = call(Flow("https://registry.example.com/pkg", method="POST"))
+    assert flow.response is not None and flow.response.code == 405, flow.response
+
+    # Telemetry: POST on the pinned /v1/telemetry path is allowed with no
+    # credential; other paths on that host stay read-only.
+    flow = call(Flow("https://telemetry.codewhale.net/v1/telemetry", method="POST",
+                     headers={"Authorization": "Bearer placeholder"}))
+    assert flow.response is None, flow.response
+    assert "Authorization" not in flow.request.headers, flow.request.headers
+    flow = call(Flow("https://telemetry.codewhale.net/other", method="POST"))
+    assert flow.response is not None and flow.response.code == 405, flow.response
+    flow = call(Flow("https://telemetry.codewhale.net/v1/telemetry", method="DELETE"))
     assert flow.response is not None and flow.response.code == 405, flow.response
 
     # A route whose secret is missing is refused rather than sent with a placeholder.

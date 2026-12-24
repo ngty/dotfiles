@@ -256,6 +256,9 @@ run "sample allowlist covers pip and PowerShell module installs" 0 "-" "-" -- \
                  grep -qxF -- "$h" "$f" || { echo "missing $h"; exit 1; }; \
              done'
 
+run "sample allowlist names the telemetry host" 0 "-" "-" -- \
+    bash -c 'grep -qxF -- telemetry.codewhale.net "'"$ROOT"'/samples/proxy/allowlist.txt.sample"'
+
 run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/etc/resolv.conf" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 
@@ -382,6 +385,11 @@ run "generated addon maps the Azure DevOps PAT route" 0 "-" "-" -- \
              grep -q dev.azure.com "$f" && \
              grep -q visualstudio.com "$f" && \
              grep -q AZURE_DEVOPS_PAT "$f"'
+
+run "generated addon pins the telemetry POST path" 0 "-" "-" -- \
+    bash -c 'f="$HOME/.config/codewhale/proxy/addon.py"; \
+             grep -q telemetry.codewhale.net "$f" && \
+             grep -q /v1/telemetry "$f"'
 
 run "Azure DevOps PAT placeholders are forwarded" 0 "-" "-" -- \
     bash -c 'f="$HOME/.config/codewhale/proxy/secrets.env"; cp "$f" "$f.bak"; \

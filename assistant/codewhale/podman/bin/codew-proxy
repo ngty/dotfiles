@@ -99,6 +99,13 @@ PROVIDER_ROUTES = (
 AZURE_DEVOPS_HOSTS = ("dev.azure.com",)
 AZURE_DEVOPS_SUFFIXES = (".dev.azure.com", ".visualstudio.com")
 
+# CodeWhale first-party usage telemetry: the client POSTs to /v1/telemetry with
+# no credential. The path is pinned so the write allowance covers only the
+# telemetry endpoint; every other path on the host stays read-only.
+TELEMETRY_HOST = "telemetry.codewhale.net"
+TELEMETRY_PATH_PREFIX = "/v1/telemetry"
+TELEMETRY_METHODS = {"POST", "GET", "HEAD", "OPTIONS"}
+
 
 def load_allowlist():
     patterns = []
@@ -227,7 +234,18 @@ def request(flow: http.HTTPFlow) -> None:
             inject_basic_pat(flow, pat)
             return
 
-    # 4. Non-LLM allowlisted domains: strip any Authorization headers & block write methods (POST/PUT/PATCH/DELETE)
+    # 4. CodeWhale telemetry: allow POST to the pinned endpoint, no credential.
+    #    Authorization is stripped; other paths fall through to read-only below.
+    if (
+        host == TELEMETRY_HOST
+        and urlsplit(flow.request.url).path.startswith(TELEMETRY_PATH_PREFIX)
+        and method in TELEMETRY_METHODS
+    ):
+        if "Authorization" in flow.request.headers:
+            del flow.request.headers["Authorization"]
+        return
+
+    # 5. Non-LLM allowlisted domains: strip any Authorization headers & block write methods (POST/PUT/PATCH/DELETE)
     if "Authorization" in flow.request.headers:
         del flow.request.headers["Authorization"]
 

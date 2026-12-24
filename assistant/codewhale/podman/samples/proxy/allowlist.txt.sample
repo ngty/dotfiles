@@ -10,6 +10,8 @@
 #   requests with Authorization headers stripped to prevent data exfiltration.
 # - Azure DevOps hosts are the exception when AZURE_DEVOPS_PAT is configured:
 #   the proxy injects the PAT as Basic auth and allows all HTTP methods.
+# - telemetry.codewhale.net allows POST only on /v1/telemetry (no credential,
+#   Authorization stripped); every other path there stays read-only.
 
 api.deepseek.com
 dashscope-intl.aliyuncs.com
@@ -17,6 +19,11 @@ generativelanguage.googleapis.com
 
 # CodeWhale model catalog (read-only GET; no credential injected).
 models.dev
+
+# CodeWhale first-party usage telemetry (POST to /v1/telemetry; the addon pins
+# the path and never injects a credential). Opt out in-session with
+# `codewhale config set telemetry false`.
+telemetry.codewhale.net
 
 # Git hosts and container registries (read-only GET/HEAD/OPTIONS only;
 # Authorization is stripped, so this is for fetching source/archives, not
