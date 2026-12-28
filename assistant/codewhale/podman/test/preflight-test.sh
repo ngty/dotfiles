@@ -86,6 +86,13 @@ check "configured Azure DevOps PAT requires its host" "does not contain dev.azur
 printf 'api.deepseek.com\ndev.azure.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
 check "configured Azure DevOps PAT accepts its host" "allowlist names Azure DevOps"
 
+# Private overlays: a provider host may live only in allowlist.d/*.txt.
+mkdir -p "$HOME_T/.config/codewhale/proxy/allowlist.d"
+printf 'api.deepseek.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.txt"
+printf 'dev.azure.com\n' >"$HOME_T/.config/codewhale/proxy/allowlist.d/private.txt"
+check "allowlist.d overlay satisfies the Azure DevOps host check" "allowlist names Azure DevOps"
+rm -rf "$HOME_T/.config/codewhale/proxy/allowlist.d"
+
 printf '# no provider keys\n' >"$HOME_T/.config/codewhale/proxy/secrets.env"
 chmod 600 "$HOME_T/.config/codewhale/proxy/secrets.env"
 check "no configured provider key is rejected" "no provider API key is populated"

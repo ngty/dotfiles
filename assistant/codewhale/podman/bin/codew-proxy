@@ -4,6 +4,7 @@ set -euo pipefail
 CONFIG_DIR="$HOME/.config/codewhale/proxy"
 CERTS_DIR="$CONFIG_DIR/certs"
 ALLOWLIST_FILE="$CONFIG_DIR/allowlist.txt"
+ALLOWLIST_DIR="$CONFIG_DIR/allowlist.d"
 SECRETS_FILE="$CONFIG_DIR/secrets.env"
 ADDON_FILE="$CONFIG_DIR/addon.py"
 ADDON_MARKER="$CONFIG_DIR/.addon.sha256"
@@ -17,7 +18,7 @@ NET_NAME="codewhale-isolated-net"
 PROXY_CONTAINER="codewhale-egress-proxy"
 MITM_IMAGE="docker.io/mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4"
 
-mkdir -p "$CONFIG_DIR" "$CERTS_DIR"
+mkdir -p "$CONFIG_DIR" "$CERTS_DIR" "$ALLOWLIST_DIR"
 
 # Copy a sample into the config dir once; existing files are never touched.
 seed_from_sample() {
@@ -76,6 +77,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from mitmproxy import http, ctx
 
 ALLOWLIST_PATH = "/config/allowlist.txt"
+ALLOWLIST_DIR = "/config/allowlist.d"
 SECRETS_PATH = "/config/secrets.env"
 ALLOWED_READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -107,16 +109,27 @@ TELEMETRY_PATH_PREFIX = "/v1/telemetry"
 TELEMETRY_METHODS = {"POST", "GET", "HEAD", "OPTIONS"}
 
 
-def load_allowlist():
+def _load_allowlist_file(path):
     patterns = []
-    if not os.path.exists(ALLOWLIST_PATH):
+    if not os.path.isfile(path):
         return patterns
-    with open(ALLOWLIST_PATH, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.split("#", 1)[0].strip().lower()
             if line:
                 line = line.removeprefix("https://").removeprefix("http://").rstrip("/")
                 patterns.append(line)
+    return patterns
+
+
+def load_allowlist():
+    # Main allowlist plus private per-host overlays: allowlist.d/*.txt, merged
+    # in sorted name order. Both are re-read on every request.
+    patterns = _load_allowlist_file(ALLOWLIST_PATH)
+    if os.path.isdir(ALLOWLIST_DIR):
+        for name in sorted(os.listdir(ALLOWLIST_DIR)):
+            if name.endswith(".txt") and not name.startswith("."):
+                patterns.extend(_load_allowlist_file(os.path.join(ALLOWLIST_DIR, name)))
     return patterns
 
 
@@ -202,7 +215,7 @@ def request(flow: http.HTTPFlow) -> None:
         ctx.log.warn(f"[BLOCKED-DOMAIN] Denied {method} request to {host}")
         flow.response = http.Response.make(
             403,
-            f"Blocked by CodeWhale egress proxy: '{host}' is not in allowlist.txt\n".encode(),
+            f"Blocked by CodeWhale egress proxy: '{host}' is not in allowlist.txt or allowlist.d\n".encode(),
             {"Content-Type": "text/plain"},
         )
         return
@@ -310,7 +323,7 @@ start_container() {
     echo "Warning: CA cert not generated yet. Check 'podman logs $PROXY_CONTAINER'." >&2
   else
     echo "Proxy ready!"
-    echo "  Allowlist : $ALLOWLIST_FILE (live-reloaded, read-only methods on non-LLM hosts)"
+    echo "  Allowlist : $ALLOWLIST_FILE + $ALLOWLIST_DIR/*.txt (live-reloaded, read-only methods on non-LLM hosts)"
     echo "  Secrets   : $SECRETS_FILE (live-reloaded)"
   fi
 }
@@ -376,7 +389,7 @@ ensure_proxy() {
 status_proxy() {
   if podman container exists "$PROXY_CONTAINER" 2>/dev/null &&      [[ "$(podman inspect -f '{{.State.Running}}' "$PROXY_CONTAINER")" == "true" ]]; then
     echo "Status: RUNNING ($PROXY_CONTAINER)"
-    echo "Allowlist: $ALLOWLIST_FILE"
+    echo "Allowlist: $ALLOWLIST_FILE (+ $ALLOWLIST_DIR/*.txt)"
     echo "Secrets  : $SECRETS_FILE"
   else
     echo "Status: STOPPED"

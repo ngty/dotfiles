@@ -262,6 +262,9 @@ run "sample allowlist covers pip and PowerShell module installs" 0 "-" "-" -- \
 run "sample allowlist names the telemetry host" 0 "-" "-" -- \
     bash -c 'grep -qxF -- telemetry.codewhale.net "'"$ROOT"'/samples/proxy/allowlist.txt.sample"'
 
+run "proxy start creates the allowlist.d overlay directory" 0 "-" "-" -- \
+    bash -c 'test -d "$HOME/.config/codewhale/proxy/allowlist.d"'
+
 run "proxy passes the first nameserver as a single --dns" 0 "--dns 1.1.1.1 " "/etc/resolv.conf" -- \
     env FAKE_CONTAINER_EXISTS=1 "$ROOT/bin/codew-proxy" start
 

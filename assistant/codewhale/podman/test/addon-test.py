@@ -93,6 +93,7 @@ def main():
 
     tmp = tempfile.mkdtemp(prefix="cw-addon-test-")
     addon.ALLOWLIST_PATH = os.path.join(tmp, "allowlist.txt")
+    addon.ALLOWLIST_DIR = os.path.join(tmp, "allowlist.d")
     addon.SECRETS_PATH = os.path.join(tmp, "secrets.env")
     with open(addon.ALLOWLIST_PATH, "w", encoding="utf-8") as f:
         f.write(
@@ -234,6 +235,26 @@ def main():
                      headers={"x-goog-api-key": "placeholder"}))
     assert flow.response is None
     assert flow.request.headers["x-goog-api-key"] == "sk-google", flow.request.headers
+
+    # Private overlays: allowlist.d/*.txt are merged with the main allowlist.
+    # Non-.txt and dotfiles are ignored; a host only in an overlay is allowed.
+    os.makedirs(addon.ALLOWLIST_DIR, exist_ok=True)
+    with open(os.path.join(addon.ALLOWLIST_DIR, "private.txt"), "w", encoding="utf-8") as f:
+        f.write("overlay.example.com\n*.overlay-wild.example.com\n")
+    with open(os.path.join(addon.ALLOWLIST_DIR, "ignored.conf"), "w", encoding="utf-8") as f:
+        f.write("ignored.example.com\n")
+    with open(os.path.join(addon.ALLOWLIST_DIR, ".hidden.txt"), "w", encoding="utf-8") as f:
+        f.write("hidden.example.com\n")
+    flow = call(Flow("https://overlay.example.com/pkg", method="GET"))
+    assert flow.response is None, flow.response
+    flow = call(Flow("https://overlay.example.com/pkg", method="POST"))
+    assert flow.response is not None and flow.response.code == 405, flow.response
+    flow = call(Flow("https://sub.overlay-wild.example.com/pkg", method="GET"))
+    assert flow.response is None, flow.response
+    flow = call(Flow("https://ignored.example.com/pkg", method="GET"))
+    assert flow.response is not None and flow.response.code == 403, flow.response
+    flow = call(Flow("https://hidden.example.com/pkg", method="GET"))
+    assert flow.response is not None and flow.response.code == 403, flow.response
 
     print("addon behavior: ok")
     return 0

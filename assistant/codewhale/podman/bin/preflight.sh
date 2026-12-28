@@ -24,6 +24,7 @@ NET_NAME="codewhale-isolated-net"
 PROXY_CONTAINER="codewhale-egress-proxy"
 CA_CERT="${PROXY_CONFIG_DIR}/certs/mitmproxy-ca-cert.pem"
 ALLOWLIST="${PROXY_CONFIG_DIR}/allowlist.txt"
+ALLOWLIST_DIR="${PROXY_CONFIG_DIR}/allowlist.d"
 SECRETS="${PROXY_CONFIG_DIR}/secrets.env"
 
 FULL=0
@@ -170,13 +171,27 @@ fi
 section "Allowlist and credentials"
 
 # Provider host must be an active allowlist entry (comments/URL scheme ignored).
+# The main allowlist and the private allowlist.d/*.txt overlays are merged the
+# same way the generated addon merges them.
+allowlist_stream() {
+    [ -f "$ALLOWLIST" ] && cat "$ALLOWLIST"
+    if [ -d "$ALLOWLIST_DIR" ]; then
+        local f
+        for f in "$ALLOWLIST_DIR"/*.txt; do
+            [ -f "$f" ] || continue
+            case "${f##*/}" in .*) continue ;; esac
+            cat "$f"
+        done
+    fi
+    return 0
+}
+
 allowlist_has() {
-    [ -f "$ALLOWLIST" ] || return 1
-    awk -v host="$1" '
+    allowlist_stream | awk -v host="$1" '
         { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); sub(/^https?:\/\//, ""); sub(/\/$/, "") }
         tolower($0) == host { found = 1 }
         END { exit !found }
-    ' "$ALLOWLIST"
+    '
 }
 
 # A populated key line in the proxy secrets; tests only the key's presence.
@@ -184,8 +199,8 @@ secret_has() {
     [ -f "$SECRETS" ] && grep -qE "^[[:space:]]*${1}[[:space:]]*=[[:space:]]*..*" "$SECRETS"
 }
 
-if [ -s "$ALLOWLIST" ]; then
-    COUNT="$(grep -vcE '^[[:space:]]*(#|$)' "$ALLOWLIST" 2>/dev/null || echo 0)"
+COUNT="$(allowlist_stream | awk '!/^[[:space:]]*(#|$)/ { n++ } END { print n + 0 }')"
+if [ "${COUNT:-0}" -gt 0 ]; then
     note "${COUNT} active allowlist entr(y/ies)"
 else
     fail "allowlist missing or empty at ${ALLOWLIST}" "run: codew-proxy start"

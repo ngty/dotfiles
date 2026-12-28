@@ -1,6 +1,8 @@
 # CodeWhale Outbound Domain Allowlist
 # One domain per line. Supports exact domains (api.deepseek.com) and wildcards (*.github.com).
 # Changes take effect immediately on the next request (no proxy restart required).
+# Host-specific entries can instead live in allowlist.d/*.txt next to this file;
+# those overlays are merged with this list on every request.
 #
 # Security Note:
 # - LLM provider hosts listed below (api.deepseek.com, dashscope-intl.aliyuncs.com,
